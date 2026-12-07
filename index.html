@@ -45,7 +45,9 @@ label.f input{margin-top:6px;color:var(--ink)}
 .note{color:var(--mut);font-size:14px;margin:10px 0 0;min-height:42px}
 .how{background:rgba(31,95,174,.35);border:1px solid var(--line);border-radius:16px;padding:4px 20px 18px}
 .keys,.rules{list-style:none;margin:0;padding:0}
-.keys li{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid var(--line);font-size:15px}
+.keys li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:7px 0;border-bottom:1px solid var(--line);font-size:15px}
+.keys kbd{flex-shrink:0;align-self:center}
+.keys-note{font-size:13px;color:var(--mut);margin:8px 0 0}
 .keys li:last-child{border:0}
 kbd{font:600 13px Rubik,sans-serif;background:rgba(255,255,255,.12);border:1px solid var(--line);border-bottom-width:2px;border-radius:7px;padding:2px 8px;white-space:nowrap}
 .rules li{padding:6px 0 6px 22px;position:relative;font-size:15px;color:#dfe8f3}
@@ -148,18 +150,17 @@ kbd{font:600 13px Rubik,sans-serif;background:rgba(255,255,255,.12);border:1px s
         <h2>Controls</h2>
         <ul class="keys">
           <li>Move <kbd>W A S D</kbd></li>
-          <li>Look <kbd>Mouse</kbd></li>
-          <li>Dink: soft and short <kbd>Tap left</kbd></li>
-          <li>Drive: fast and deep <kbd>Hold left, then let go</kbd></li>
-          <li>Instant power hit: speed-ups and smashes <kbd>Right button</kbd></li>
-          <li>Aim: look where it should land, then press <kbd>Crosshair</kbd></li>
-          <li>Lob: look up at the sky, then press <kbd>Look up</kbd></li>
-          <li>Smash: power hit on a high ball <kbd>Right button</kbd></li>
-          <li>Mute voice chat <kbd>V</kbd></li>
+          <li>Look and aim <kbd>Mouse</kbd></li>
+          <li>Dink <kbd>Tap left click</kbd></li>
+          <li>Drive <kbd>Hold left, release</kbd></li>
+          <li>Speed-up or smash <kbd>Right click</kbd></li>
+          <li>Lob <kbd>Look up, then hit</kbd></li>
           <li>Run <kbd>Shift</kbd></li>
-          <li>Slow, small steps <kbd>Ctrl</kbd></li>
+          <li>Slow steps <kbd>Ctrl</kbd></li>
+          <li>Mute voice chat <kbd>V</kbd></li>
           <li>Pause <kbd>Esc or P</kbd></li>
         </ul>
+        <p class="keys-note">The ball lands where your crosshair points when you click.</p>
         <h2>Rules that matter</h2>
         <ul class="rules">
           <li>Serve into the diagonal box, past the kitchen.</li>
@@ -210,11 +211,11 @@ kbd{font:600 13px Rubik,sans-serif;background:rgba(255,255,255,.12);border:1px s
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="js/physics.js?v=20261207c"></script>
-<script src="js/world.js?v=20261207c"></script>
-<script src="js/bot.js?v=20261207c"></script>
-<script src="js/net.js?v=20261207c"></script>
-<script src="js/game.js?v=20261207c"></script>
-<script src="js/main.js?v=20261207c"></script>
+<script src="js/physics.js?v=20261207d"></script>
+<script src="js/world.js?v=20261207d"></script>
+<script src="js/bot.js?v=20261207d"></script>
+<script src="js/net.js?v=20261207d"></script>
+<script src="js/game.js?v=20261207d"></script>
+<script src="js/main.js?v=20261207d"></script>
 </body>
 </html>
