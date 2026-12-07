@@ -49,6 +49,7 @@ const startDemo = () => { G.reset(); S.online = false; S.host = true; S.demo = t
 const enterGame = () => {
   setText('pauseTitle', S.online ? 'Menu' : 'Paused');
   setText('pauseNote', S.online ? 'Online matches can’t be paused: the rally keeps going.' : 'The match is frozen until you resume.');
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();   // the keyboard goes to the game
   S.mode = 'game'; show('menu', false); show('room', false); show('hud', true); show('pause', false); show('endCard', false);
   W.setTeam(Math.max(0, G.myTeam()));
   show('voiceRow2', S.online && PK.Voice.available());
@@ -192,7 +193,8 @@ document.addEventListener('pointerlockchange', () => {
   if (S.locked) show('pause', false);
 });
 addEventListener('keydown', e => {
-  if (e.target && e.target.tagName === 'INPUT') return;
+  // typing in a visible box (name, room code) isn't movement; a hidden box that kept focus doesn't count
+  if (e.target && e.target.tagName === 'INPUT' && e.target.offsetParent !== null) return;
   keys[e.code] = true;
   if (S.mode !== 'game') return;
   // Ctrl is slow walk: stop Ctrl+S / Ctrl+D / Ctrl+A from saving, bookmarking or selecting (Ctrl+W can't be stopped)
@@ -339,4 +341,5 @@ const frame = ts => {
 };
 startDemo();
 requestAnimationFrame(frame);
+PK.frame = frame;   // lets tests drive frames by hand
 })();
