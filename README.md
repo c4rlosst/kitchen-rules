@@ -13,6 +13,12 @@ First-person pickleball in the browser. Play against bots, or with up to three f
 
 The host's browser runs the match, so if the host leaves, the match ends.
 
+## Scoring
+
+Traditional side-out scoring, as in the USA Pickleball rules: only the serving team scores, the score is
+called as *serving score – receiving score – server number*, both doubles partners serve before a side out
+(except the first serve of the game, called 0-0-2), and the first team to 11 wins by 2.
+
 ## Controls
 
 | Action | Input |

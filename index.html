@@ -107,7 +107,7 @@ kbd{font:600 13px Rubik,sans-serif;background:rgba(255,255,255,.12);border:1px s
   <div id="mic" hidden></div>
   <div id="score">
     <div class="tm a"><span class="dot" id="sa"></span><span id="na">Coral</span><b id="pa" class="num">0</b></div>
-    <div class="mid">first to 11</div>
+    <div class="mid" id="call" title="Score call: serving team, receiving team, server number">first to 11</div>
     <div class="tm b"><b id="pb" class="num">0</b><span id="nb">Violet</span><span class="dot" id="sb"></span></div>
   </div>
   <div id="banner"><div id="bigMsg"></div><div id="smallMsg"></div></div>
@@ -165,7 +165,9 @@ kbd{font:600 13px Rubik,sans-serif;background:rgba(255,255,255,.12);border:1px s
           <li>Serve into the diagonal box, past the kitchen.</li>
           <li>Two-bounce rule: the return and the third shot must bounce first.</li>
           <li>No volleys while you stand in the kitchen by the net.</li>
-          <li>Every rally scores. First to 11, win by 2.</li>
+          <li>Only the serving team scores. Lose the rally and the serve passes on.</li>
+          <li>Doubles: both partners serve before a side out (the first serve of the game gets one: 0-0-2).</li>
+          <li>First to 11, win by 2.</li>
         </ul>
       </section>
     </div>
@@ -208,11 +210,11 @@ kbd{font:600 13px Rubik,sans-serif;background:rgba(255,255,255,.12);border:1px s
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="js/physics.js"></script>
-<script src="js/world.js"></script>
-<script src="js/bot.js"></script>
-<script src="js/net.js"></script>
-<script src="js/game.js"></script>
-<script src="js/main.js"></script>
+<script src="js/physics.js?v=20261207b"></script>
+<script src="js/world.js?v=20261207b"></script>
+<script src="js/bot.js?v=20261207b"></script>
+<script src="js/net.js?v=20261207b"></script>
+<script src="js/game.js?v=20261207b"></script>
+<script src="js/main.js?v=20261207b"></script>
 </body>
 </html>

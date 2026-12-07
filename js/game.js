@@ -185,6 +185,8 @@ const cleanG = g => {
     sc: Array.isArray(g.sc) ? [num(g.sc[0]), num(g.sc[1])] : [0, 0], srv: g.srv === 1 ? 1 : 0, pt: num(g.pt),
     t: Array.isArray(g.t) ? [ids(g.t[0]), ids(g.t[1])] : [[], []], n, msg: String(g.msg || '').slice(0, 60),
     mw: num(g.mw, -1), win: num(g.win, -1), hc: num(g.hc), lt: num(g.lt, -1),
+    sn: g.sn === 2 ? 2 : 1, sid: typeof g.sid === 'string' ? g.sid.slice(0, 16) : '',
+    pos: Array.isArray(g.pos) ? [ids(g.pos[0]), ids(g.pos[1])] : null, res: ['point', 'side', 'second'].includes(g.res) ? g.res : '',
   };
 };
 G.onPeers = map => {
@@ -213,7 +215,9 @@ G.startGame = (humans, dbl) => {
   humans.slice(0, 4).forEach((id, i) => { t[i % 2].push(id); n[id] = G.nameOf(id); });
   const want = dbl || humans.length > 2 ? 2 : 1;
   for (const ti of [0, 1]) while (t[ti].length < want) { const id = 'bot' + (++S.botN); t[ti].push(id); n[id] = PK.BOTN[(S.botN - 1) % 4]; S.bots[id] = PK.newBot(id, ti); }
-  S.g = { gid: Math.random().toString(36).slice(2, 8), ph: 'serve', sc: [0, 0], srv: 0, pt: 1, t, n, msg: '', mw: -1, win: -1, hc: 0, lt: -1 };
+  // the first serve of a game is called 0-0-2: that team gets only one server before the side-out
+  S.g = { gid: Math.random().toString(36).slice(2, 8), ph: 'serve', sc: [0, 0], srv: 0, pt: 1, t, n, msg: '', mw: -1, win: -1, hc: 0, lt: -1,
+    sn: want > 1 ? 2 : 1, sid: t[0][0], pos: [t[0].slice(), t[1].slice()], res: '' };
   S.R = null; S.gameStart = S.now; G.onGame(); G.push(true);
 };
 const newPoint = () => {
@@ -243,13 +247,12 @@ G.hostTick = () => {
     if (!S.R.pend && S.now - S.lastHitT > 9) S.R.pend = { w: 1 - S.R.last, why: 'Dead ball', k: -1, at: S.now };
     const o = PK.tickRally(S.R, S.now);
     if (o) {
-      g.sc[o.w]++; g.msg = o.why; g.mw = o.w; g.ph = 'point'; S.ptEnd = S.now + 2.4;
-      const [a, b] = g.sc;
-      if (Math.max(a, b) >= 11 && Math.abs(a - b) >= 2) { g.ph = 'over'; g.win = a > b ? 0 : 1; }
+      g.msg = o.why; g.mw = o.w; g.ph = 'point'; S.ptEnd = S.now + 2.6;
+      if (PK.afterRally(g, o.w)) g.ph = 'over';
       G.onGame(); G.push(true);
     }
   } else if (g.ph === 'point' && S.now > S.ptEnd) {
-    Object.assign(g, { srv: g.mw, ph: 'serve', msg: '', hc: 0, lt: -1 }); g.pt++; S.R = null; G.onGame(); G.push(true);
+    Object.assign(g, { ph: 'serve', msg: '', res: '', hc: 0, lt: -1 }); g.pt++; S.R = null; G.onGame(); G.push(true);
   }
   // a friend who drops out mid-match is replaced by a bot
   if (S.online && g.ph !== 'lobby' && S.now - (S.seatChk || 0) > 1.5) {
@@ -259,7 +262,10 @@ G.hostTick = () => {
       if (id === S.pid || S.bots[id] || S.now - Math.max(S.seenAt[id] || 0, S.gameStart) < 5) return id;
       const nid = 'bot' + (++S.botN), o = S.bots[nid] = PK.newBot(nid, ti), ps = G.poseOf(id);
       if (ps) { o.x = ps[0]; o.z = ps[1]; }
-      g.n[nid] = PK.BOTN[(S.botN - 1) % 4]; changed = true; return nid;
+      g.n[nid] = PK.BOTN[(S.botN - 1) % 4]; changed = true;
+      if (g.sid === id) g.sid = nid;
+      if (g.pos) g.pos = g.pos.map(a => a.map(x => (x === id ? nid : x)));
+      return nid;
     });
     if (changed) { S.form = PK.formation(g); G.push(true); }
   }

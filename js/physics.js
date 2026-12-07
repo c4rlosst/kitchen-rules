@@ -131,17 +131,39 @@ PK.contact = (bp, x, z, yaw) => {
   return PK.clamp(1 - err / 1.3, 0.15, 1);
 };
 
-// where everyone stands for the next serve
+// where everyone stands for the next serve (traditional side-out scoring, USA Pickleball rules)
+// g.pos[team] = [player in the right court, player in the left court]; g.sid = whose serve it is
 PK.formation = g => {
   const pos = {}, sv = g.srv, sd = PK.side(sv), rd = -sd;
-  const sx = (g.sc[sv] % 2 === 0 ? 1 : -1) * sd;     // server's right half when their score is even
-  const A = g.t[sv] || [], B = g.t[1 - sv] || [];
-  const si = A.length ? g.sc[sv] % A.length : 0, ri = B.length ? g.pt % B.length : 0;
+  const A = g.t[sv] || [], B = g.t[1 - sv] || [], dbl = A.length > 1;
+  const server = dbl ? (A.includes(g.sid) ? g.sid : A[0]) : A[0] || null;
+  // singles: serve from the right on an even score, the left on odd. doubles: from wherever the server stands
+  const half = dbl ? ((g.pos && g.pos[sv] && g.pos[sv][1] === server) ? -1 : 1) : (g.sc[sv] % 2 === 0 ? 1 : -1);
+  const sx = half * sd;                               // world x side of the server's half; the target box is -sx
+  const recv = B.length > 1 && g.pos && g.pos[1 - sv] ? g.pos[1 - sv][half > 0 ? 0 : 1] : B[0];
   const face = s => (s > 0 ? 0 : Math.PI);
   const syaw = Math.atan2(3 * sx, sd * 11.6);
-  A.forEach((id, i) => { pos[id] = i === si ? [sx * 1.5, sd * 7.15, syaw] : [-sx * 1.5, sd * 6.6, face(sd)]; });
-  B.forEach((id, i) => { pos[id] = i === ri ? [-sx * 1.5, rd * 7.0, face(rd)] : [sx * 1.5, rd * 2.6, face(rd)]; });
-  return { pos, sx, server: A[si] || null };
+  A.forEach(id => { pos[id] = id === server ? [sx * 1.5, sd * 7.15, syaw] : [-sx * 1.5, sd * 6.6, face(sd)]; });
+  B.forEach(id => { pos[id] = id === recv ? [-sx * 1.5, rd * 7.0, face(rd)] : [sx * 1.5, rd * 2.6, face(rd)]; });
+  return { pos, sx, server };
+};
+// how the score is called: serving team's score, receiving team's score, and in doubles the server number
+PK.scoreCall = g => [g.sc[g.srv], g.sc[1 - g.srv]].concat(g.t[g.srv] && g.t[g.srv].length > 1 ? [g.sn] : []).join('-');
+// after a rally: only the serving team scores; otherwise the serve passes to the partner, then to the other team
+PK.afterRally = (g, w) => {
+  const sv = g.srv, dbl = g.t[sv].length > 1;
+  if (w === sv) {
+    g.sc[sv]++; g.res = 'point';
+    if (dbl && g.pos) g.pos[sv].reverse();             // server and partner switch sides after scoring
+    const [a, b] = g.sc;
+    if (Math.max(a, b) >= 11 && Math.abs(a - b) >= 2) { g.win = sv; return true; }
+  } else if (dbl && g.sn === 1) {
+    g.sn = 2; g.sid = g.t[sv].find(id => id !== g.sid) || g.sid; g.res = 'second';
+  } else {
+    g.srv = 1 - sv; g.sn = 1; g.res = 'side';
+    g.sid = g.pos && g.pos[g.srv] ? g.pos[g.srv][0] : g.t[g.srv][0];   // whoever is in the right court serves first
+  }
+  return false;
 };
 
 // ---- referee (runs on the host only) ----

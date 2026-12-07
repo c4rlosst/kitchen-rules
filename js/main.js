@@ -278,11 +278,13 @@ const hud = () => {
   setText('pa', g.sc[0]); setText('pb', g.sc[1]); setText('na', names(0)); setText('nb', names(1));
   $('sa').classList.toggle('on', g.srv === 0); $('sb').classList.toggle('on', g.srv === 1);
   const big = g.ph === 'point' ? g.msg : '';
-  setText('bigMsg', big); setText('smallMsg', big ? `Point to ${TN[g.mw]} · ${g.sc[0]}–${g.sc[1]}` : '');
+  const res = g.res === 'point' ? `Point ${TN[g.mw]}` : g.res === 'second' ? 'Second server' : g.res === 'side' ? `Side out: ${TN[g.srv]} to serve` : '';
+  setText('bigMsg', big); setText('smallMsg', big ? (g.ph === 'over' ? `${g.sc[0]}–${g.sc[1]}` : `${res} · ${PK.scoreCall(g)}`) : '');
+  setText('call', g.ph === 'lobby' ? 'first to 11' : PK.scoreCall(g));
   $('banner').classList.toggle('on', !!big); $('banner').style.setProperty('--tc', PK.TEAMCSS[g.mw] || '#fff');
   let h;
   if (t < 0) h = 'Watching this match. You’ll get a spot in the next one.';
-  else if (g.ph === 'serve' && S.form.server === S.pid) h = 'Your serve: look at the diagonal box, hold the mouse button, let go. Longer hold = faster serve.';
+  else if (g.ph === 'serve' && S.form.server === S.pid) h = `Your serve, ${PK.scoreCall(g)}: look at the diagonal box, hold the mouse button, let go. Longer hold = faster serve.`;
   else if (g.ph === 'serve') h = G.teamOf(S.form.server) !== t ? 'Return of serve must bounce before you hit it.' : `${G.nameOf(S.form.server)} is serving.`;
   else if (g.ph === 'rally' && b.last !== t && g.hc <= 2) h = 'Let it bounce: two-bounce rule.';
   else h = 'Look where it should land · tap left to dink · hold left to drive · right click = instant power hit';

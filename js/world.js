@@ -38,15 +38,15 @@ const lump = (r, detail, amt) => {
 
 PK.buildWorld = canvas => {
   const R = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  R.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+  R.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   R.outputEncoding = THREE.sRGBEncoding;
-  R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1.0;
+  R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1.08;
   R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene();
   const cam = new THREE.PerspectiveCamera(72, 1, 0.03, 1200); cam.rotation.order = 'YXZ'; scene.add(cam);
 
   // ---- sky dome with sun glow, also baked into the image-based lighting ----
-  const sunDir = new THREE.Vector3(-0.55, 0.6, 0.45).normalize();
+  const sunDir = new THREE.Vector3(-0.55, 0.5, 0.5).normalize();   // mid-afternoon: longer, clearer shadows
   const skyMat = amt => new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, uniforms: { sun: { value: sunDir }, amt: { value: amt } },
     vertexShader: 'varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -71,11 +71,13 @@ PK.buildWorld = canvas => {
     const pm = new THREE.PMREMGenerator(R); scene.environment = pm.fromScene(es, 0.035).texture; pm.dispose();
   }
   scene.fog = new THREE.Fog(lin(0xbcd5e6), 70, 420);
-  scene.add(new THREE.HemisphereLight(lin(0xd6e9ff), lin(0x4b6b3a), 0.35));
-  const sun = new THREE.DirectionalLight(lin(0xfff0d6), 2.3);
+  scene.add(new THREE.HemisphereLight(lin(0xcfe3ff), lin(0x5a6b3a), 0.42));
+  const sun = new THREE.DirectionalLight(lin(0xffe6c2), 2.6);
   sun.position.copy(sunDir).multiplyScalar(40); sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.02;
-  Object.assign(sun.shadow.camera, { left: -17, right: 17, top: 19, bottom: -19, near: 5, far: 90 });
+  // a tight, high-resolution shadow map around the court keeps player and net shadows crisp
+  const sm = R.capabilities.maxTextureSize >= 8192 ? 4096 : 2048;
+  sun.shadow.mapSize.set(sm, sm); sun.shadow.bias = -0.00025; sun.shadow.normalBias = 0.015; sun.shadow.radius = 2;
+  Object.assign(sun.shadow.camera, { left: -15, right: 15, top: 16, bottom: -16, near: 10, far: 80 });
   scene.add(sun);
 
   // clouds
@@ -106,7 +108,8 @@ PK.buildWorld = canvas => {
     g.fillStyle = '#f1f1f1'; g.fillRect(0, 0, w, h);
     for (let i = 0; i < 14000; i++) { const v = 200 + srand() * 55 | 0; g.fillStyle = `rgba(${v},${v},${v},.6)`; g.fillRect(srand() * w, srand() * h, 1, 1); }
   }, [6, 10]);
-  const courtMat = c => std(c, { map: grit, roughness: 0.92 });
+  // acrylic court paint: gritty up close, with a faint sheen that catches the sky
+  const courtMat = c => new THREE.MeshPhysicalMaterial({ color: lin(c), map: grit, bumpMap: grit, bumpScale: 0.0018, roughness: 0.72, metalness: 0, clearcoat: 0.28, clearcoatRoughness: 0.42 });
   flat(2 * C.FX + 1.2, 2 * C.FZ + 1.2, courtMat(0x2d8a62), 0.004);
   flat(2 * C.W, 2 * C.L, courtMat(0x1d5aa8), 0.008);
   [1, -1].forEach(s => flat(2 * C.W, C.K, courtMat(0x2a74c6), 0.012, 0, s * C.K / 2));
@@ -175,6 +178,17 @@ PK.buildWorld = canvas => {
     }
   });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => windTexes.forEach(t => t.redraw()));
+  // soft shade where the ground meets the windscreens, so the fence sits on the court instead of floating
+  const aoTex = canvasTex(4, 64, (g, w, h) => { const gr = g.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, 'rgba(0,0,0,.5)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, w, h); });
+  const aoM = new THREE.MeshBasicMaterial({ map: aoTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  [[0, FZ, 2 * FX, 0], [0, -FZ, 2 * FX, Math.PI], [FX, 0, 2 * FZ, Math.PI / 2], [-FX, 0, 2 * FZ, -Math.PI / 2]].forEach(([x, z, len, r]) => {
+    [1, -1].forEach(inside => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(len, 0.9), aoM);
+      m.rotation.set(-Math.PI / 2, 0, r + (inside > 0 ? 0 : Math.PI));
+      const ox = x ? -Math.sign(x) * inside * 0.45 : 0, oz = z ? -Math.sign(z) * inside * 0.45 : 0;
+      m.position.set(x + ox, 0.006, z + oz); scene.add(m);
+    });
+  });
 
   // light poles with glowing heads
   const glowM = new THREE.SpriteMaterial({ map: soft, color: lin(0xfff3c4), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.55 });
@@ -220,6 +234,32 @@ PK.buildWorld = canvas => {
     const side = i % 2 ? 1 : -1, b = new THREE.Mesh(lump(0.7 + srand() * 0.35, 1, 0.4), leafMs[i % 5]);
     b.position.set(side * (FX + 0.9), 0.45, -FZ + 1 + (i >> 1) * 1.85); if (side > 0 && Math.abs(b.position.z) < 6) continue;
     b.castShadow = true; scene.add(b);
+  }
+  // grass tufts all around the venue (one instanced draw call)
+  {
+    const bladeTex = canvasTex(64, 64, (g, w, h) => {
+      g.clearRect(0, 0, w, h);
+      for (let i = 0; i < 9; i++) {
+        const x = 6 + srand() * 52, top = 6 + srand() * 26, lean = (srand() - 0.5) * 16, gr = g.createLinearGradient(0, h, 0, top);
+        gr.addColorStop(0, '#2f5a22'); gr.addColorStop(1, `hsl(${85 + srand() * 25},50%,${46 + srand() * 14}%)`);
+        g.fillStyle = gr; g.beginPath(); g.moveTo(x - 2.6, h); g.quadraticCurveTo(x + lean * 0.3, (h + top) / 2, x + lean, top); g.lineTo(x + 2.6, h); g.fill();
+      }
+    });
+    const q1 = new THREE.PlaneGeometry(0.7, 0.5), q2 = q1.clone(); q1.translate(0, 0.25, 0); q2.translate(0, 0.25, 0); q2.rotateY(Math.PI / 2);
+    const geo = new THREE.BufferGeometry(), pos = [], uv = [], nrm = [];
+    [q1, q2].forEach(q => { const ix = q.index.array; for (const i of ix) { pos.push(...q.attributes.position.array.slice(i * 3, i * 3 + 3)); uv.push(...q.attributes.uv.array.slice(i * 2, i * 2 + 2)); nrm.push(0, 1, 0); } });
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+    const N = 2600, tufts = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ map: bladeTex, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 1 }), N);
+    const o = new THREE.Object3D(), col = new THREE.Color();
+    let n = 0;
+    while (n < N) {
+      const near = srand() < 0.55, x = (srand() * 2 - 1) * (near ? FX + 6 : 55), z = (srand() * 2 - 1) * (near ? FZ + 6 : 55);
+      if (Math.abs(x) < FX + 0.15 && Math.abs(z) < FZ + 0.15) continue;                 // not on the court
+      if (x > FX + 1.1 && x < FX + 3.7 && Math.abs(z) < 5.4) continue;                   // not under the bleachers
+      o.position.set(x, 0, z); o.rotation.y = srand() * Math.PI; o.scale.setScalar(0.7 + srand() * 0.9); o.updateMatrix();
+      tufts.setMatrixAt(n, o.matrix); tufts.setColorAt(n, col.setHSL(0.24 + srand() * 0.06, 0.25, 0.7 + srand() * 0.3)); n++;
+    }
+    tufts.receiveShadow = true; scene.add(tufts);
   }
   for (let i = 0; i < 9; i++) {
     const h = new THREE.Mesh(lump(60 + srand() * 40, 2, 0.25), std(i % 2 ? 0x7fa98a : 0x6f9a7e, { flatShading: true }));
