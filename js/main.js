@@ -244,8 +244,6 @@ const moveMe = dt => {
   const braking = !(f || s) || m.vx * wx + m.vz * wz < 0;
   const dvx = wx - m.vx, dvz = wz - m.vz, dv = Math.hypot(dvx, dvz), a = (braking ? 26 : run ? 15 : 18) * dt;
   if (dv > a) { m.vx += dvx / dv * a; m.vz += dvz / dv * a; } else { m.vx = wx; m.vz = wz; }
-  // a sharp stop or change of direction at speed squeaks the shoes
-  if (v0 > 3.6 && braking && dv > 4 && S.now - (m.sqT || 0) > 0.45) { m.sqT = S.now; G.sfx('squeak', Math.min(1, v0 / 6)); }
   const nx = m.x + m.vx * dt, nz = m.z + m.vz * dt, lo = t === 0 ? 0.3 : -C.FZ + 0.4, hi = t === 0 ? C.FZ - 0.4 : -0.3;
   m.x = PK.clamp(nx, -C.FX + 0.4, C.FX - 0.4); m.z = PK.clamp(nz, lo, hi);
   if (m.x !== nx) m.vx = 0; if (m.z !== nz) m.vz = 0;              // the fence and the net stop you dead
