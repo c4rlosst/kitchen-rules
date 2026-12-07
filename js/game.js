@@ -31,18 +31,116 @@ G.reset = () => Object.assign(S, { g: null, R: null, form: null, bots: {}, rb: {
 // ---- sound: tiny synthesized pocks ----
 let AC = null;
 G.audio = () => { try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume(); } catch (e) { AC = null; } };
-const tone = (f0, f1, dur, vol, wave, at = 0) => {
-  const t = AC.currentTime + at, o = AC.createOscillator(), g = AC.createGain();
-  o.type = wave; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
-  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  o.connect(g).connect(AC.destination); o.start(t); o.stop(t + dur + 0.02);
+// ---- sound: everything is made on the fly with Web Audio, no files ----
+// mix bus: a little compression so loud smashes don't clip, plus a short outdoor reverb
+let BUS = null, NB = null;
+const bus = () => {
+  if (BUS) return BUS;
+  const comp = AC.createDynamicsCompressor(), master = AC.createGain(), rev = AC.createConvolver(), wet = AC.createGain(), send = AC.createGain();
+  comp.threshold.value = -8; comp.knee.value = 6; comp.ratio.value = 4; comp.attack.value = 0.002; comp.release.value = 0.15; master.gain.value = 1.1;
+  const len = Math.floor(AC.sampleRate * 0.7), ir = AC.createBuffer(2, len, AC.sampleRate);
+  for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 4); }
+  rev.buffer = ir; wet.gain.value = 0.16;
+  master.connect(comp).connect(AC.destination); send.connect(rev).connect(wet).connect(master);
+  return (BUS = { master, send });
 };
-G.sfx = type => {
+const noiseBuf = () => {
+  if (!NB) { NB = AC.createBuffer(1, Math.floor(AC.sampleRate * 0.5), AC.sampleRate); const d = NB.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  return NB;
+};
+// where a sound happens: quieter far away, panned left/right from where you stand and face
+const place = (p, vol, wet = 1) => {
+  const b = bus(), g = AC.createGain(); let v = vol, pan = 0;
+  const m = S.me;
+  if (p && S.mode === 'game' && G.myTeam() >= 0) {
+    const dx = p[0] - m.x, dz = p[2] - m.z, d = Math.hypot(dx, dz);
+    v *= 1 / (1 + d * 0.11);
+    pan = PK.clamp((dx * Math.cos(m.yaw) - dz * Math.sin(m.yaw)) / (d + 0.6), -0.85, 0.85);
+  }
+  g.gain.value = v;
+  let out = g;
+  if (AC.createStereoPanner) { const sp = AC.createStereoPanner(); sp.pan.value = pan; g.connect(sp); out = sp; }
+  out.connect(b.master);
+  if (wet > 0) { const s = AC.createGain(); s.gain.value = wet; out.connect(s).connect(b.send); }
+  return g;
+};
+const env = (g, t, peak, decay, attack = 0.002) => {
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + attack); g.gain.exponentialRampToValueAtTime(0.0008, t + attack + decay);
+};
+const sine = (out, t, f0, f1, peak, decay, type = 'sine') => {
+  const o = AC.createOscillator(), g = AC.createGain();
+  o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + decay);
+  env(g, t, peak, decay); o.connect(g).connect(out); o.start(t); o.stop(t + decay + 0.03);
+};
+// filtered noise burst; fType 'bandpass' | 'lowpass' | 'highpass'; f1 lets the filter sweep
+const hiss = (out, t, fType, f0, f1, q, peak, decay, attack = 0.002) => {
+  const n = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
+  n.buffer = noiseBuf(); n.playbackRate.value = 0.9 + Math.random() * 0.2;
+  f.type = fType; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + attack + decay); f.Q.value = q;
+  env(g, t, peak, decay, attack); n.connect(f).connect(g).connect(out);
+  n.start(t, Math.random() * 0.3); n.stop(t + attack + decay + 0.05);
+};
+const jit = () => 1 + (Math.random() - 0.5) * 0.08;
+const SND = {
+  // the "pock" of a hollow plastic ball off a hard paddle face: a crack, the ball's ring, a little body
+  hit(power, p) {
+    const t = AC.currentTime, j = jit(), out = place(p, 0.5 + 0.45 * power);
+    hiss(out, t, 'bandpass', (1700 + 1100 * power) * j, 1400 * j, 1.6, 1, 0.028);
+    sine(out, t, (1080 + 260 * power) * j, (980 + 230 * power) * j, 0.42, 0.06);
+    sine(out, t, (2380 + 420 * power) * j, 2150 * j, 0.14, 0.035);
+    sine(out, t, 330 * j, 290 * j, 0.22, 0.04);
+    if (power > 0.8) sine(out, t, 150, 55, 0.25, 0.16);          // a smash has some weight behind it
+  },
+  // ball on the court: duller, lower "tock"
+  bounce(power, p) {
+    const t = AC.currentTime, j = jit(), out = place(p, 0.2 + 0.4 * power);
+    hiss(out, t, 'bandpass', 950 * j, 700 * j, 1.2, 0.8, 0.022);
+    sine(out, t, 560 * j, 470 * j, 0.32, 0.05);
+    sine(out, t, 190 * j, 150 * j, 0.35, 0.05);
+  },
+  // into the net: a soft thud and a rustle of the mesh
+  net(power, p) {
+    const t = AC.currentTime, out = place(p, 0.55);
+    sine(out, t, 120, 70, 0.5, 0.12);
+    hiss(out, t, 'bandpass', 420, 260, 0.8, 0.7, 0.22, 0.01);
+    hiss(out, t + 0.03, 'highpass', 2500, 1800, 0.7, 0.12, 0.16, 0.01);
+  },
+  // your paddle cutting the air
+  swing(power) {
+    const t = AC.currentTime, out = place(null, 0.18 + 0.4 * power, 0);
+    hiss(out, t, 'bandpass', 500, 1900 + 900 * power, 2.2, 1, 0.13 + 0.05 * power, 0.05);
+  },
+  // shoe on hard court
+  step(power) {
+    const t = AC.currentTime, j = jit(), out = place(null, 0.05 + 0.1 * power, 0.3);
+    hiss(out, t, 'lowpass', 420 * j, 180, 0.7, 1, 0.045);
+    sine(out, t, 95 * j, 70, 0.5, 0.04);
+  },
+  squeak(power) {
+    const t = AC.currentTime, j = jit(), out = place(null, 0.12 + 0.14 * power, 0.4);
+    const o = AC.createOscillator(), lfo = AC.createOscillator(), lg = AC.createGain(), g = AC.createGain();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(2300 * j, t); o.frequency.linearRampToValueAtTime(3100 * j, t + 0.09);
+    lfo.frequency.value = 38; lg.gain.value = 90; lfo.connect(lg).connect(o.frequency);
+    const f = AC.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2900; f.Q.value = 3;
+    env(g, t, 1.4, 0.09, 0.015); o.connect(f).connect(g).connect(out);
+    o.start(t); lfo.start(t); o.stop(t + 0.13); lfo.stop(t + 0.13);
+  },
+  point(won) {
+    const t = AC.currentTime, out = place(null, 0.22, 0.6);
+    const notes = won ? [660, 880, 1320] : [660, 554];
+    notes.forEach((f, i) => { sine(out, t + i * 0.09, f, f, 0.5, 0.28, 'triangle'); sine(out, t + i * 0.09, f * 2, f * 2, 0.12, 0.18); });
+  },
+};
+G.sfx = (type, a) => {
   if (!AC || AC.state !== 'running' || S.mode !== 'game') return;
-  if (type === 'hit') { tone(950, 380, 0.08, 0.35, 'triangle'); tone(1900, 900, 0.03, 0.1, 'square'); if (Math.hypot(...S.ball.v) > 17) tone(180, 45, 0.25, 0.5, 'sine'); }
-  else if (type === 'bounce') tone(430, 220, 0.06, 0.16, 'triangle');
-  else if (type === 'net') tone(150, 70, 0.16, 0.3, 'sine');
-  else if (type === 'point') { tone(660, 660, 0.12, 0.12, 'sine'); tone(990, 990, 0.2, 0.12, 'sine', 0.12); }
+  const b = S.ball;
+  try {
+    if (type === 'hit') SND.hit(PK.clamp((Math.hypot(...b.v) - 6) / 14, 0, 1), b.p);
+    else if (type === 'bounce') SND.bounce(PK.clamp(Math.abs(b.v[1]) / 6, 0.15, 1), b.p);
+    else if (type === 'net') SND.net(1, b.p);
+    else if (type === 'point') SND.point(S.g && S.g.mw === G.myTeam());
+    else if (SND[type]) SND[type](a === undefined ? 1 : a);
+  } catch (e) { console.warn("sound", type, e); }
 };
 
 // ---- syncing ----

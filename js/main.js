@@ -16,7 +16,7 @@ G.onShot = (k, wrong) => {
   const name = wrong ? 'Wrong side!' : ({ x: 'SMASH!', l: 'Lob' })[k.toLowerCase()];
   if (name) { flash = name; flashT = S.now; }
 };
-G.sfx = type => { sfx0(type); if (type === 'hit') { const big = Math.hypot(...S.ball.v) > 17; W.burst(S.ball.p, big); if (big && S.mode === 'game') shake = 0.25; } else if (type === 'bounce' || type === 'net') W.puff(S.ball.p); };
+G.sfx = (type, a) => { sfx0(type, a); if (type === 'hit') { const big = Math.hypot(...S.ball.v) > 17; W.burst(S.ball.p, big); if (big && S.mode === 'game') shake = 0.25; } else if (type === 'bounce' || type === 'net') W.puff(S.ball.p); };
 
 // ---- name, remembered on this device ----
 try { S.name = (localStorage.getItem('kr-name') || '').slice(0, 16); } catch (e) { /* storage off */ }
@@ -185,7 +185,8 @@ const aimTarget = () => {
 const release = () => {
   const c = charge; charge = null;
   if (!c || S.mode !== 'game' || !$('pause').hidden) return;
-  if (G.swing({ side: c.side, power: powerOf(c), target: c.target })) W.swingFP(S.me.swK, S.now);
+  const pw = powerOf(c);
+  if (G.swing({ side: c.side, power: pw, target: c.target })) { W.swingFP(S.me.swK, S.now); G.sfx('swing', pw); }
 };
 document.addEventListener('pointerlockchange', () => {
   const was = S.locked; S.locked = document.pointerLockElement === canvas;
@@ -214,7 +215,7 @@ canvas.addEventListener('mousedown', e => {
   if (!S.locked) lock();
   if (!$('pause').hidden || !(e.button === 0 || e.button === 2) || charge) return;
   // right button: instant full-power hit (speed-ups at the kitchen, smashes); left: tap to dink, hold to charge
-  if (e.button === 2) { if (G.swing({ side: 1, power: 1, target: aimTarget() })) W.swingFP(S.me.swK, S.now); return; }
+  if (e.button === 2) { if (G.swing({ side: 1, power: 1, target: aimTarget() })) { W.swingFP(S.me.swK, S.now); G.sfx('swing', 1); } return; }
   charge = { b: e.button, side: 1, t0: performance.now() / 1000, target: aimTarget() };
 });
 addEventListener('mouseup', e => { if (charge && e.button === charge.b) release(); });
@@ -235,12 +236,24 @@ const moveMe = dt => {
   if (keys.ArrowUp) m.pit = Math.min(1.1, m.pit + 1.4 * dt); if (keys.ArrowDown) m.pit = Math.max(-1.35, m.pit - 1.4 * dt);
   let f = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0), s = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
   if (S.g.ph === 'serve' && S.form.server === S.pid) f = s = 0;
-  const len = Math.hypot(f, s) || 1, sp = C.SPEED * (keys.ControlLeft || keys.ControlRight || keys.KeyC ? 0.45 : keys.ShiftLeft || keys.ShiftRight ? 1.3 : 1);   // Shift runs, Ctrl (or C) walks slowly
+  const slow = keys.ControlLeft || keys.ControlRight || keys.KeyC, run = !slow && (keys.ShiftLeft || keys.ShiftRight);
+  const len = Math.hypot(f, s) || 1, sp = C.SPEED * (slow ? 0.45 : run ? 1.3 : 1);   // Shift runs, Ctrl (or C) walks slowly
   const fx = -Math.sin(m.yaw), fz = -Math.cos(m.yaw), rx = Math.cos(m.yaw), rz = -Math.sin(m.yaw);
-  const k = Math.min(1, dt * 10);
-  m.vx += ((fx * f + rx * s) / len * sp - m.vx) * k; m.vz += ((fz * f + rz * s) / len * sp - m.vz) * k;
-  m.x = PK.clamp(m.x + m.vx * dt, -C.FX + 0.4, C.FX - 0.4);
-  m.z = t === 0 ? PK.clamp(m.z + m.vz * dt, 0.3, C.FZ - 0.4) : PK.clamp(m.z + m.vz * dt, -C.FZ + 0.4, -0.3);
+  // momentum: you speed up over a few strides, and stopping or turning back takes a hard plant of the feet
+  const wx = (fx * f + rx * s) / len * sp, wz = (fz * f + rz * s) / len * sp, v0 = Math.hypot(m.vx, m.vz);
+  const braking = !(f || s) || m.vx * wx + m.vz * wz < 0;
+  const dvx = wx - m.vx, dvz = wz - m.vz, dv = Math.hypot(dvx, dvz), a = (braking ? 26 : run ? 15 : 18) * dt;
+  if (dv > a) { m.vx += dvx / dv * a; m.vz += dvz / dv * a; } else { m.vx = wx; m.vz = wz; }
+  // a sharp stop or change of direction at speed squeaks the shoes
+  if (v0 > 3.6 && braking && dv > 4 && S.now - (m.sqT || 0) > 0.45) { m.sqT = S.now; G.sfx('squeak', Math.min(1, v0 / 6)); }
+  const nx = m.x + m.vx * dt, nz = m.z + m.vz * dt, lo = t === 0 ? 0.3 : -C.FZ + 0.4, hi = t === 0 ? C.FZ - 0.4 : -0.3;
+  m.x = PK.clamp(nx, -C.FX + 0.4, C.FX - 0.4); m.z = PK.clamp(nz, lo, hi);
+  if (m.x !== nx) m.vx = 0; if (m.z !== nz) m.vz = 0;              // the fence and the net stop you dead
+  // footsteps: one every ~0.8 m, a little quicker when running
+  const v = Math.hypot(m.vx, m.vz), ph = (m.step || 0) + v * dt / (run ? 0.95 : 0.8);
+  if (v > 0.6 && Math.floor(ph) !== Math.floor(m.step || 0)) G.sfx('step', Math.min(1, v / 6));
+  m.step = v > 0.3 ? ph : Math.round(m.step || 0);
+  m.run = run && v > C.SPEED * 1.05;
 };
 
 // ---- rendering helpers ----
@@ -303,8 +316,14 @@ const frame = ts => {
     }
   }
   if (S.mode === 'game' && t >= 0) {
-    const bob = Math.sin(S.now * 9) * Math.min(0.02, Math.hypot(m.vx, m.vz) * 0.004);
-    cam.position.set(m.x, C.EYE + bob, m.z); cam.rotation.set(m.pit, m.yaw, 0);
+    // head bob follows the footsteps; lean a touch into sideways moves; widen the view a little when sprinting
+    const v = Math.hypot(m.vx, m.vz), st = (m.step || 0) * Math.PI;
+    const bob = -Math.abs(Math.sin(st)) * Math.min(0.035, v * 0.006) + 0.012, sway = Math.sin(st) * Math.min(0.012, v * 0.002);
+    const lat = m.vx * Math.cos(m.yaw) - m.vz * Math.sin(m.yaw);
+    m.roll = (m.roll || 0) + (-lat * 0.0065 - (m.roll || 0)) * Math.min(1, dt * 8);
+    cam.position.set(m.x + Math.cos(m.yaw) * sway, C.EYE + bob, m.z - Math.sin(m.yaw) * sway); cam.rotation.set(m.pit, m.yaw, m.roll);
+    const fov = 72 + (m.run ? 6 : 0);
+    if (Math.abs(cam.fov - fov) > 0.05) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 5); cam.updateProjectionMatrix(); }
   } else if (S.mode === 'game') { cam.position.set(9.5, 5.5, 0); cam.lookAt(0, 0.4, 0); }
   else { const a = S.now * 0.05; cam.position.set(Math.sin(a) * 14, 5.5, Math.cos(a) * 14); cam.lookAt(0, 0.6, 0); }
   const b0 = S.ball;
