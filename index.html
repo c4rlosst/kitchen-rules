@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kitchen Rules</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Rubik:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a sunny Saturday at the public courts, playful and quick
+   IDEA: the courtside scoreboard and clipboard sign-up sheet, floating over a live court
+   PICTURE: the 3D court itself, with two bots rallying behind the menu
+   COLOUR and TYPE: court blue, optic-yellow ball as the accent, coral vs violet teams; Lilita One + Rubik
+   LAYOUT: full-bleed canvas, one centred card, HUD pinned to the top and bottom edges */
+:root{color-scheme:dark;--ink:#f3f7fc;--mut:#b5c3d6;--glass:rgba(8,22,44,.84);--line:rgba(255,255,255,.14);--ball:#e3f23a;--a:#ff6b4a;--b:#8b6cff;--court:#1f5fae}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#0d2747;color:var(--ink);font:16px/1.5 Rubik,system-ui,sans-serif}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none}
+#vig{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse 75% 70% at 50% 45%,transparent 55%,rgba(4,12,26,.32) 100%)}
+[hidden]{display:none!important}
+h1,h2,.code,.num{font-family:'Lilita One',Rubik,sans-serif;font-weight:400;letter-spacing:.01em}
+button,input{font:inherit;color:inherit}
+button{min-height:44px;padding:0 18px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.08);cursor:pointer;font-weight:500;transition:transform .12s,background .12s}
+button:hover:not(:disabled){background:rgba(255,255,255,.16)}
+button:active:not(:disabled){transform:translateY(1px)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,input:focus-visible{outline:3px solid var(--ball);outline-offset:2px}
+.big{background:var(--ball);color:#17210a;border-color:transparent;font-weight:700}
+.big:hover:not(:disabled){background:#eefa6a}
+input[type=text]{min-height:44px;width:100%;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:rgba(0,0,0,.28);font-size:16px}
+.ovl{position:fixed;inset:0;display:grid;place-items:center;padding:16px;overflow:auto;background:linear-gradient(180deg,rgba(6,18,36,.15),rgba(6,18,36,.55))}
+.card{width:min(920px,100%);background:var(--glass);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:22px;padding:clamp(20px,3.4vw,36px);box-shadow:0 24px 60px rgba(0,0,0,.35)}
+.card.narrow{width:min(460px,100%);text-align:center}
+header{display:flex;gap:18px;align-items:center;margin-bottom:22px}
+header svg{flex:none;width:76px;height:76px}
+h1{font-size:clamp(36px,6vw,52px);line-height:1.05;margin:0}
+header p{margin:4px 0 0;color:var(--mut)}
+h2{font-size:24px;line-height:1.1;margin:22px 0 10px}
+.cols{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:clamp(20px,4vw,44px)}
+.cols>section:first-child h2:first-of-type{margin-top:16px}
+label.f{display:block;color:var(--mut);font-size:14px}
+label.f input{margin-top:6px;color:var(--ink)}
+.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1 1 140px}
+.note{color:var(--mut);font-size:14px;margin:10px 0 0;min-height:42px}
+.how{background:rgba(31,95,174,.35);border:1px solid var(--line);border-radius:16px;padding:4px 20px 18px}
+.keys,.rules{list-style:none;margin:0;padding:0}
+.keys li{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid var(--line);font-size:15px}
+.keys li:last-child{border:0}
+kbd{font:600 13px Rubik,sans-serif;background:rgba(255,255,255,.12);border:1px solid var(--line);border-bottom-width:2px;border-radius:7px;padding:2px 8px;white-space:nowrap}
+.rules li{padding:6px 0 6px 22px;position:relative;font-size:15px;color:#dfe8f3}
+.rules li::before{content:'';position:absolute;left:2px;top:13px;width:9px;height:9px;border-radius:50%;background:var(--ball)}
+.code{font-size:64px;line-height:1;letter-spacing:.12em;color:var(--ball);margin:6px 0 10px}
+#plist{list-style:none;padding:0;margin:16px 0;text-align:left}
+#plist li{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:12px;background:rgba(255,255,255,.06);margin-bottom:6px}
+#plist li span:nth-child(2){flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#plist em{color:var(--mut);font-style:normal;font-size:13px}
+.chip{width:14px;height:14px;border-radius:50%;flex:none}
+.chk{display:flex;align-items:center;justify-content:center;gap:10px;min-height:44px;color:var(--mut)}
+.chk input{width:20px;height:20px;accent-color:var(--ball)}
+#hud{position:fixed;inset:0;pointer-events:none}
+#mic{position:absolute;left:14px;bottom:14px;padding:6px 12px;border-radius:999px;background:rgba(46,170,90,.9);font-size:13px;font-weight:700}
+#mic.off{background:rgba(200,60,60,.9)}
+.vrow{display:flex;gap:8px;margin-top:10px}.vrow button{flex:1}
+.vnote{color:#ffb4a8;font-size:13px;margin:6px 0 0}
+#score{position:absolute;top:12px;left:50%;transform:translateX(-50%);display:flex;align-items:stretch;border-radius:16px;overflow:hidden;background:var(--glass);border:1px solid var(--line);max-width:calc(100vw - 24px)}
+.tm{display:flex;align-items:center;gap:10px;padding:8px 14px;min-width:0}
+.tm.a{border-top:4px solid var(--a)}.tm.b{border-top:4px solid var(--b)}
+.tm span:not(.dot){font-size:14px;color:var(--mut);max-width:24vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tm b{font:400 34px/1 'Lilita One',sans-serif}
+.tm.a b{color:var(--a)}.tm.b b{color:var(--b)}
+.mid{display:grid;place-items:center;padding:0 10px;font-size:12px;color:var(--mut);background:rgba(255,255,255,.05);white-space:nowrap}
+.dot{width:10px;height:10px;border-radius:50%;background:transparent;border:2px solid rgba(255,255,255,.25);flex:none}
+.dot.on{background:var(--ball);border-color:var(--ball);box-shadow:0 0 10px var(--ball)}
+#banner{position:absolute;top:24%;left:50%;transform:translate(-50%,-8px);text-align:center;opacity:0;transition:opacity .2s,transform .2s;width:min(90vw,640px)}
+#banner.on{opacity:1;transform:translate(-50%,0)}
+#bigMsg{font:400 clamp(32px,5vw,52px)/1.05 'Lilita One',sans-serif;color:#fff;text-shadow:0 3px 0 rgba(0,0,0,.35),0 0 30px rgba(0,0,0,.4)}
+#smallMsg{display:inline-block;margin-top:8px;padding:4px 14px;border-radius:999px;background:var(--tc,#fff);color:#111;font-weight:700;font-size:15px}
+#cross{position:absolute;left:50%;top:50%;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;border:2px solid rgba(255,255,255,.75);transition:transform .08s,border-color .08s}
+#cross::after{content:'';position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px;border-radius:50%;background:#fff}
+#cross.hot{border-color:var(--ball);transform:scale(1.45);box-shadow:0 0 14px var(--ball)}
+#cross.warn{border-color:#ff5a5a;transform:scale(1.25)}
+#tag{position:absolute;left:50%;top:calc(50% + 98px);transform:translateX(-50%);padding:3px 12px;border-radius:999px;background:rgba(47,120,201,.92);font-size:13px;font-weight:700;white-space:nowrap}
+#spin{position:absolute;left:50%;top:calc(50% + 62px);transform:translateX(-50%);padding:4px 14px;border-radius:999px;background:var(--ball);color:#17210a;font-weight:700;font-size:14px;white-space:nowrap}
+#spin.smash{background:#ff6b4a;font-size:20px}
+#spin.bad{background:#ff5a5a;color:#fff}
+#charge{position:absolute;left:50%;top:calc(50% + 22px);transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:4px}
+#chargeBar{position:relative;width:120px;height:8px;border-radius:99px;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.35);overflow:hidden}
+#chargeBar::after{content:'';position:absolute;left:25%;top:0;bottom:0;width:2px;background:rgba(255,255,255,.55)}
+#chargeFill{height:100%;width:0;background:var(--ball)}
+#charge.soft #chargeFill{background:#7fd6ff}
+#charge.smash #chargeFill{background:#ff6b4a}
+#chargeTxt{font-size:13px;font-weight:700;text-shadow:0 1px 3px rgba(0,0,0,.7);white-space:nowrap}
+#hint{position:absolute;bottom:14px;left:50%;transform:translateX(-50%);padding:9px 16px;border-radius:12px;background:var(--glass);border:1px solid var(--line);font-size:14px;color:#dfe8f3;width:max-content;max-width:calc(100vw - 24px);text-align:center}
+#lockMsg{position:absolute;top:calc(50% - 60px);left:50%;transform:translateX(-50%);padding:6px 14px;border-radius:999px;background:rgba(0,0,0,.55);font-size:14px;white-space:nowrap}
+.range{display:flex;align-items:center;gap:12px;justify-content:center;color:var(--mut);margin:6px 0 18px}
+.range input{width:160px;accent-color:var(--ball)}
+@media(max-width:700px){.cols{grid-template-columns:minmax(0,1fr)}header svg{width:56px;height:56px}.code{font-size:48px}.tm{padding:6px 10px}.tm b{font-size:26px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="c" tabindex="-1" aria-label="3D pickleball court"></canvas>
+<div id="vig"></div>
+
+<div id="hud" hidden>
+  <div id="mic" hidden></div>
+  <div id="score">
+    <div class="tm a"><span class="dot" id="sa"></span><span id="na">Coral</span><b id="pa" class="num">0</b></div>
+    <div class="mid">first to 11</div>
+    <div class="tm b"><b id="pb" class="num">0</b><span id="nb">Violet</span><span class="dot" id="sb"></span></div>
+  </div>
+  <div id="banner"><div id="bigMsg"></div><div id="smallMsg"></div></div>
+  <div id="cross"></div>
+  <div id="spin" hidden></div>
+  <div id="charge" hidden><div id="chargeBar"><div id="chargeFill"></div></div><div id="chargeTxt"></div></div>
+  <div id="tag" hidden>In the kitchen: no volleys</div>
+  <div id="lockMsg" hidden>Move the mouse to look. Click to lock it in place.</div>
+  <div id="hint"></div>
+</div>
+
+<div id="menu" class="ovl">
+  <div class="card">
+    <header>
+      <svg viewBox="0 0 80 80" aria-hidden="true">
+        <ellipse cx="40" cy="74" rx="22" ry="4" fill="rgba(0,0,0,.3)"/>
+        <circle cx="40" cy="38" r="32" fill="#e3f23a"/>
+        <path d="M40 6a32 32 0 0 1 0 64" fill="#c9d726"/>
+        <g fill="#8f9b16"><circle cx="28" cy="24" r="4.5"/><circle cx="46" cy="20" r="4.5"/><circle cx="22" cy="42" r="4.5"/><circle cx="40" cy="38" r="4.5"/><circle cx="58" cy="36" r="4.5"/><circle cx="32" cy="56" r="4.5"/><circle cx="50" cy="54" r="4.5"/></g>
+        <circle cx="30" cy="18" r="9" fill="rgba(255,255,255,.35)"/>
+      </svg>
+      <div><h1>Kitchen Rules</h1><p>First-person pickleball. Rally with friends, dink at the kitchen line, first to 11.</p></div>
+    </header>
+    <div class="cols">
+      <section>
+        <label class="f">Your name<input id="name" type="text" maxlength="16" autocomplete="off"></label>
+        <h2>Play with friends</h2>
+        <button id="hostBtn" class="big" style="width:100%">Host a match</button>
+        <form id="joinForm" class="row" style="margin-top:10px">
+          <input id="code" type="text" maxlength="4" placeholder="Room code" autocomplete="off" aria-label="Room code" style="text-transform:uppercase">
+          <button id="joinBtn" type="submit">Join</button>
+        </form>
+        <p id="netNote" class="note"></p>
+        <h2>Practice</h2>
+        <div class="row"><button id="solo1">1 vs 1 with a bot</button><button id="solo2">2 vs 2 with bots</button></div>
+      </section>
+      <section class="how">
+        <h2>Controls</h2>
+        <ul class="keys">
+          <li>Move <kbd>W A S D</kbd></li>
+          <li>Look <kbd>Mouse</kbd></li>
+          <li>Dink: soft and short <kbd>Tap left</kbd></li>
+          <li>Drive: fast and deep <kbd>Hold left, then let go</kbd></li>
+          <li>Instant power hit: speed-ups and smashes <kbd>Right button</kbd></li>
+          <li>Aim: look where it should land, then press <kbd>Crosshair</kbd></li>
+          <li>Lob: look up at the sky, then press <kbd>Look up</kbd></li>
+          <li>Smash: power hit on a high ball <kbd>Right button</kbd></li>
+          <li>Mute voice chat <kbd>V</kbd></li>
+          <li>Run <kbd>Shift</kbd></li>
+          <li>Slow, small steps <kbd>Ctrl</kbd></li>
+          <li>Pause <kbd>Esc or P</kbd></li>
+        </ul>
+        <h2>Rules that matter</h2>
+        <ul class="rules">
+          <li>Serve into the diagonal box, past the kitchen.</li>
+          <li>Two-bounce rule: the return and the third shot must bounce first.</li>
+          <li>No volleys while you stand in the kitchen by the net.</li>
+          <li>Every rally scores. First to 11, win by 2.</li>
+        </ul>
+      </section>
+    </div>
+  </div>
+</div>
+
+<div id="room" class="ovl" hidden>
+  <div class="card narrow">
+    <p style="margin:0;color:var(--mut)">Room code</p>
+    <div id="roomCode" class="code">----</div>
+    <button id="copyCode">Copy code</button>
+    <p id="roomMsg" style="color:var(--mut)"></p>
+    <ul id="plist"></ul>
+    <div id="voiceRow" hidden><div class="vrow"><button id="voiceBtn">Turn on voice chat</button></div><p id="voiceNote" class="vnote"></p></div>
+    <div id="hostCtl">
+      <label class="chk"><input type="checkbox" id="dbl"> Play doubles (2 vs 2)</label>
+      <button id="startBtn" class="big" style="width:100%">Start match</button>
+    </div>
+    <button id="leaveBtn" style="width:100%;margin-top:10px">Leave room</button>
+  </div>
+</div>
+
+<div id="pause" class="ovl" hidden>
+  <div class="card narrow">
+    <h2 id="pauseTitle" style="margin-top:0">Paused</h2>
+    <p id="pauseNote" style="color:var(--mut)"></p>
+    <label class="range">Mouse speed <input id="sens" type="range" min="0.4" max="2.2" step="0.1" value="1"></label>
+    <div class="row"><button id="resume" class="big">Resume</button><button id="quit">Leave match</button></div>
+    <div id="voiceRow2" hidden><div class="vrow"><button id="voiceBtn2">Turn on voice chat</button><button id="voiceOff">Voice off</button></div><p id="voiceNote2" class="vnote"></p></div>
+  </div>
+</div>
+
+<div id="endCard" class="ovl" hidden>
+  <div class="card narrow">
+    <h2 id="endTitle" style="font-size:44px;margin:0 0 6px"></h2>
+    <p id="endSub" style="color:var(--mut);margin:0 0 18px"></p>
+    <p id="endWait" style="color:var(--mut)"></p>
+    <div class="row"><button id="again" class="big">Play again</button><button id="quit2">Main menu</button></div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="js/physics.js"></script>
+<script src="js/world.js"></script>
+<script src="js/bot.js"></script>
+<script src="js/net.js"></script>
+<script src="js/game.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
