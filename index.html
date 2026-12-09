@@ -97,6 +97,8 @@ kbd{font:600 13px Rubik,sans-serif;background:rgba(255,255,255,.12);border:1px s
 #lockMsg{position:absolute;top:calc(50% - 60px);left:50%;transform:translateX(-50%);padding:6px 14px;border-radius:999px;background:rgba(0,0,0,.55);font-size:14px;white-space:nowrap}
 .range{display:flex;align-items:center;gap:12px;justify-content:center;color:var(--mut);margin:6px 0 18px}
 .range input{width:160px;accent-color:var(--ball)}
+.range select{background:rgba(255,255,255,.1);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:5px 8px;font:inherit}
+.range select option{color:#111}
 @media(max-width:700px){.cols{grid-template-columns:minmax(0,1fr)}header svg{width:56px;height:56px}.code{font-size:48px}.tm{padding:6px 10px}.tm b{font-size:26px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -196,6 +198,7 @@ kbd{font:600 13px Rubik,sans-serif;background:rgba(255,255,255,.12);border:1px s
     <h2 id="pauseTitle" style="margin-top:0">Paused</h2>
     <p id="pauseNote" style="color:var(--mut)"></p>
     <label class="range">Mouse speed <input id="sens" type="range" min="0.4" max="2.2" step="0.1" value="1"></label>
+    <label class="range">Graphics <select id="gfx"><option value="auto">Auto</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low (fastest)</option></select></label>
     <div class="row"><button id="resume" class="big">Resume</button><button id="quit">Leave match</button></div>
     <div id="voiceRow2" hidden><div class="vrow"><button id="voiceBtn2">Turn on voice chat</button><button id="voiceOff">Voice off</button></div><p id="voiceNote2" class="vnote"></p></div>
   </div>
@@ -211,11 +214,11 @@ kbd{font:600 13px Rubik,sans-serif;background:rgba(255,255,255,.12);border:1px s
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="js/physics.js?v=20261209d"></script>
-<script src="js/world.js?v=20261209d"></script>
-<script src="js/bot.js?v=20261209d"></script>
-<script src="js/net.js?v=20261209d"></script>
-<script src="js/game.js?v=20261209d"></script>
-<script src="js/main.js?v=20261209d"></script>
+<script src="js/physics.js?v=20261209f"></script>
+<script src="js/world.js?v=20261209f"></script>
+<script src="js/bot.js?v=20261209f"></script>
+<script src="js/net.js?v=20261209f"></script>
+<script src="js/game.js?v=20261209f"></script>
+<script src="js/main.js?v=20261209f"></script>
 </body>
 </html>

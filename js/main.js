@@ -6,6 +6,8 @@ const show = (id, on) => { $(id).hidden = !on; };
 const setText = (id, s) => { const e = $(id); s = String(s); if (e.textContent !== s) e.textContent = s; };
 const TN = ['Coral', 'Violet'];
 const canvas = $('c'), W = PK.buildWorld(canvas);
+PK.W = W;   // exposed for profiling
+{ let q = 'auto'; try { q = localStorage.getItem('kr-q') || 'auto'; } catch (e) { /* storage off */ } W.setQuality(q); }
 W.resize(); addEventListener('resize', () => W.resize());
 S.sens = 1;
 // hit sparks and bounce dust ride along with the sound cues
@@ -161,6 +163,8 @@ $('again').onclick = () => {
 $('quit').onclick = $('quit2').onclick = () => toMenu();
 $('resume').onclick = () => { show('pause', false); lock(); };
 $('sens').addEventListener('input', () => { S.sens = Number($('sens').value) || 1; });
+$('gfx').value = W.quality();
+$('gfx').addEventListener('change', () => { W.setQuality($('gfx').value); try { localStorage.setItem('kr-q', $('gfx').value); } catch (e) { /* storage off */ } });
 
 // ---- input ----
 const keys = {};
@@ -300,7 +304,8 @@ const hud = () => {
 let last = performance.now();
 const frame = ts => {
   requestAnimationFrame(frame);
-  let dt = Math.min(0.05, Math.max(0, (ts - last) / 1000)); last = ts;
+  const raw = ts - last; let dt = Math.min(0.05, Math.max(0, raw / 1000)); last = ts;
+  W.adapt(raw);
   const menuOpen = S.mode === 'game' && !$('pause').hidden;
   if (menuOpen && !S.online) dt = 0;
   S.now += dt;

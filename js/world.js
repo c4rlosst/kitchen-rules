@@ -62,11 +62,13 @@ const lump = (r, detail, amt) => {
 
 PK.buildWorld = canvas => {
   const R = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  R.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   R.outputEncoding = THREE.sRGBEncoding;
   R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1.08;
   R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene();
+  const QL = { auto: { pr: 1.75, shadow: 2048, grass: true }, high: { pr: 2, shadow: 4096, grass: true }, medium: { pr: 1.25, shadow: 2048, grass: true }, low: { pr: 1, shadow: 1024, grass: false } };
+  let qName = 'auto', prCap = 1, pr = 1, slow = 0, since = 0;
+  const applyPR = () => { R.setPixelRatio(pr); R.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); };
   const cam = new THREE.PerspectiveCamera(72, 1, 0.03, 1200); cam.rotation.order = 'YXZ'; scene.add(cam);
 
   // ---- sky dome with sun glow, also baked into the image-based lighting ----
@@ -99,7 +101,7 @@ PK.buildWorld = canvas => {
   const sun = new THREE.DirectionalLight(lin(0xffe6c2), 2.6);
   sun.position.copy(sunDir).multiplyScalar(40); sun.castShadow = true;
   // a tight, high-resolution shadow map around the court keeps player and net shadows crisp
-  const sm = R.capabilities.maxTextureSize >= 8192 ? 4096 : 2048;
+  const sm = 2048;
   sun.shadow.mapSize.set(sm, sm); sun.shadow.bias = -0.00025; sun.shadow.normalBias = 0.015; sun.shadow.radius = 2;
   Object.assign(sun.shadow.camera, { left: -15, right: 15, top: 16, bottom: -16, near: 10, far: 80 });
   scene.add(sun);
@@ -112,7 +114,7 @@ PK.buildWorld = canvas => {
     }
   });
   const clouds = new THREE.Group(); scene.add(clouds);
-  for (let i = 0; i < 18; i++) {
+  for (let i = 0; i < 12; i++) {
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloudTex, fog: false, depthWrite: false, opacity: 0.6 + srand() * 0.35, color: lin(0xffffff) }));
     const a = srand() * Math.PI * 2, r = 380 + srand() * 300, w = 120 + srand() * 160;
     s.position.set(Math.cos(a) * r, 70 + srand() * 120, Math.sin(a) * r); s.scale.set(w, w * 0.42, 1); clouds.add(s);
@@ -252,7 +254,7 @@ PK.buildWorld = canvas => {
       const l1 = new THREE.Mesh(lump(1.7, 1, 0.35), leaf); l1.position.y = 3.2; t.add(l1);
       const l2 = new THREE.Mesh(lump(1.1, 1, 0.35), leaf); l2.position.set(0.7, 4.1, 0.3); t.add(l2);
     }
-    t.position.set(x, 0, z); t.scale.setScalar(s); t.rotation.y = srand() * 6; t.traverse(o => { o.castShadow = true; }); scene.add(t);
+    t.position.set(x, 0, z); t.scale.setScalar(s); t.rotation.y = srand() * 6; t.traverse(o => { o.castShadow = Math.hypot(x, z) < 30; }); scene.add(t);
   }
   for (let i = 0; i < 26; i++) {
     const side = i % 2 ? 1 : -1, b = new THREE.Mesh(lump(0.7 + srand() * 0.35, 1, 0.4), leafMs[i % 5]);
@@ -260,6 +262,7 @@ PK.buildWorld = canvas => {
     b.castShadow = true; scene.add(b);
   }
   // grass tufts all around the venue (one instanced draw call)
+  let grassMesh = null;
   {
     const bladeTex = canvasTex(64, 64, (g, w, h) => {
       g.clearRect(0, 0, w, h);
@@ -283,12 +286,62 @@ PK.buildWorld = canvas => {
       o.position.set(x, 0, z); o.rotation.y = srand() * Math.PI; o.scale.setScalar(0.7 + srand() * 0.9); o.updateMatrix();
       tufts.setMatrixAt(n, o.matrix); tufts.setColorAt(n, col.setHSL(0.24 + srand() * 0.06, 0.25, 0.7 + srand() * 0.3)); n++;
     }
-    tufts.receiveShadow = true; scene.add(tufts);
+    tufts.receiveShadow = true; scene.add(tufts); grassMesh = tufts;
   }
   for (let i = 0; i < 9; i++) {
     const h = new THREE.Mesh(lump(60 + srand() * 40, 2, 0.25), std(i % 2 ? 0x7fa98a : 0x6f9a7e, { flatShading: true }));
     const a = (i / 9) * Math.PI * 2 + srand() * 0.3; h.position.set(Math.cos(a) * 300, -35, Math.sin(a) * 300); h.scale.y = 0.55; scene.add(h);
   }
+
+  // ---- performance: bake the static venue into a few big meshes ----
+  // hundreds of tiny meshes (fence posts, trees, bleachers) cost far more in draw calls than the same triangles in one mesh.
+  // meshes that share a material (and shadow flags) are merged; everything left over stops recomputing its matrix every frame.
+  const mergeStatic = skip => {
+    scene.updateMatrixWorld(true);
+    const groups = new Map();
+    scene.traverse(o => {
+      if (!o.isMesh || o.isInstancedMesh || Array.isArray(o.material) || o.material.isShaderMaterial || o.renderOrder) return;
+      const g = o.geometry.attributes;
+      if (!g.position || !g.normal || !g.uv) return;
+      for (let p = o.parent; p; p = p.parent) if (skip.includes(p)) return;
+      const key = o.material.uuid + '|' + (o.castShadow ? 1 : 0) + (o.receiveShadow ? 1 : 0);
+      let e = groups.get(key); if (!e) groups.set(key, e = { mat: o.material, cast: o.castShadow, recv: o.receiveShadow, list: [] });
+      e.list.push(o);
+    });
+    const v = new THREE.Vector3(), nm = new THREE.Matrix3();
+    for (const e of groups.values()) {
+      if (e.list.length < 2) continue;
+      let nv = 0, ni = 0;
+      for (const m of e.list) { const g = m.geometry; nv += g.attributes.position.count; ni += g.index ? g.index.count : g.attributes.position.count; }
+      const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+      let vo = 0, io = 0;
+      for (const m of e.list) {
+        const g = m.geometry, P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv, flip = m.matrixWorld.determinant() < 0;
+        nm.getNormalMatrix(m.matrixWorld);
+        for (let i = 0; i < P.count; i++) {
+          v.fromBufferAttribute(P, i).applyMatrix4(m.matrixWorld); pos[(vo + i) * 3] = v.x; pos[(vo + i) * 3 + 1] = v.y; pos[(vo + i) * 3 + 2] = v.z;
+          v.fromBufferAttribute(N, i).applyMatrix3(nm).normalize(); nor[(vo + i) * 3] = v.x; nor[(vo + i) * 3 + 1] = v.y; nor[(vo + i) * 3 + 2] = v.z;
+          uv[(vo + i) * 2] = U.getX(i); uv[(vo + i) * 2 + 1] = U.getY(i);
+        }
+        const cnt = g.index ? g.index.count : P.count;
+        for (let i = 0; i < cnt; i += 3) {
+          const a = g.index ? g.index.getX(i) : i, b = g.index ? g.index.getX(i + 1) : i + 1, c = g.index ? g.index.getX(i + 2) : i + 2;
+          idx[io++] = a + vo; idx[io++] = (flip ? c : b) + vo; idx[io++] = (flip ? b : c) + vo;
+        }
+        vo += P.count;
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setIndex(new THREE.BufferAttribute(idx, 1));
+      geo.computeBoundingSphere();
+      const mesh = new THREE.Mesh(geo, e.mat); mesh.castShadow = e.cast; mesh.receiveShadow = e.recv; mesh.matrixAutoUpdate = false;
+      for (const m of e.list) { m.parent.remove(m); m.geometry.dispose(); }
+      scene.add(mesh);
+    }
+    scene.traverse(o => { if (o !== scene && !skip.includes(o)) o.matrixAutoUpdate = false; });
+    scene.updateMatrixWorld(true);
+  };
+  mergeStatic([cam, clouds]);
 
   // ---- ball, shadow, landing ring, trail, particles ----
   const ballTex = canvasTex(128, 64, (g, w, h) => {
@@ -554,7 +607,23 @@ PK.buildWorld = canvas => {
       }
       return { p: kp, r: kr };
     },
-    resize() { const w = innerWidth, h = innerHeight; R.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); },
+    // graphics quality: 'auto' starts sharp and lowers the resolution by itself if the frame rate stays low
+    quality() { return qName; },
+    setQuality(name) {
+      if (!QL[name]) name = 'auto'; qName = name; const q = QL[name];
+      prCap = Math.min(window.devicePixelRatio || 1, q.pr); pr = prCap; slow = 0; since = 0;
+      if (sun.shadow.mapSize.x !== q.shadow) { sun.shadow.mapSize.set(q.shadow, q.shadow); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
+      if (grassMesh) grassMesh.visible = q.grass;
+      applyPR();
+    },
+    // call once per frame with the real time since the last frame, in milliseconds
+    adapt(ms) {
+      since += ms;
+      if (qName !== 'auto' || since < 3000 || ms > 200) return;       // ignore the first seconds (shader compiles) and tab switches
+      slow = ms > 24 ? slow + 1 : Math.max(0, slow - 2);
+      if (slow >= 45 && pr > 0.65) { pr = Math.max(0.65, pr * 0.85); slow = 0; applyPR(); }
+    },
+    resize() { applyPR(); },
     render() { R.render(scene, cam); },
   };
 };
