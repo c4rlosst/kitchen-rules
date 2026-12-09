@@ -50,4 +50,4 @@ PK.loadGLB = url => fetch(url).then(r => r.arrayBuffer()).then(buf => {
 });
 
 // the player model: loaded once at start-up. Until it arrives (or if it is missing) avatars fall back to the built-in people.
-PK.loadGLB('assets/player.glb?v=1').then(p => { PK.CHAR = p; }).catch(() => { /* keep the built-in avatars */ });
+PK.loadGLB('assets/player.glb?v=2').then(p => { PK.CHAR = p; }).catch(() => { /* keep the built-in avatars */ });
