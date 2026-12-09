@@ -60,11 +60,85 @@ const lump = (r, detail, amt) => {
   g.computeVertexNormals(); return g;
 };
 
+// ---- my own lighting + shadow equations, replacing the engine's shading chunks on the GPU ----
+// diffuse: wrapped Lambert. specular: energy-normalised Blinn-Phong lobe with Schlick Fresnel (no GGX).
+// shadows: the static scene is baked once into a sun-space depth map (own 3x3 PCF), the players are ray-traced
+// against capsules (closest-approach ray/segment test with a distance-widening penumbra), the net is a ray/plane test.
+{
+  const SC = THREE.ShaderChunk, phys = SC.lights_physical_pars_fragment;
+  const a = phys.indexOf('void RE_Direct_Physical'), b = phys.indexOf('void RE_IndirectDiffuse_Physical');
+  const shadow = `
+#ifdef PK_SHADOW
+uniform sampler2D pkDepth; uniform mat4 pkSM; uniform vec2 pkTexel; uniform vec3 pkSun;
+uniform vec4 pkA[8]; uniform vec4 pkB[8]; uniform int pkN;
+float pkBaked(vec3 P, vec3 N){
+  vec3 u = (pkSM * vec4(P + N * 0.05, 1.0)).xyz * 0.5 + 0.5;
+  if (u.x < 0.0 || u.x > 1.0 || u.y < 0.0 || u.y > 1.0 || u.z > 1.0) return 1.0;
+  float lit = 0.0;
+  for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++)
+    lit += step(u.z - 0.0007, texture2D(pkDepth, u.xy + vec2(float(i), float(j)) * pkTexel * 1.35).r);
+  return lit * 0.11111111;
+}
+float pkCapsule(vec3 ro, vec3 rd, vec3 a, vec3 b, float r){
+  vec3 ba = b - a, oa = ro - a; float baba = dot(ba, ba), bard = dot(ba, rd), baoa = dot(ba, oa), rdoa = dot(rd, oa);
+  float den = baba - bard * bard, s = den > 1e-5 ? clamp((baoa - rdoa * bard) / den, 0.0, 1.0) : 0.5;
+  float t = s * bard - rdoa;
+  if (t < 0.0) { t = 0.0; s = clamp(baoa / baba, 0.0, 1.0); }
+  float d = length(oa + t * rd - s * ba), pen = 0.035 + 0.09 * t;
+  return smoothstep(r - pen, r + pen, d);
+}
+float pkShadow(vec3 P, vec3 N){
+  float lit = pkBaked(P, N);
+  for (int i = 0; i < 8; i++) { if (i >= pkN) break; if (length(P.xz - pkA[i].xz) < 7.0) lit *= pkCapsule(P, pkSun, pkA[i].xyz, pkB[i].xyz, pkA[i].w); }
+  if (abs(pkSun.z) > 1e-3) { float t = -P.z / pkSun.z; if (t > 0.0) { vec3 H = P + pkSun * t; if (abs(H.x) < ${PK.C.POST.toFixed(3)} && H.y > 0.03 && H.y < 0.88) lit *= 0.62; } }
+  return lit;
+}
+#endif
+`;
+  const own = `
+vec3 pkFresnel(const in vec3 f0, const in float c){ float k = 1.0 - c, k2 = k * k; return f0 + (vec3(1.0) - f0) * (k2 * k2 * k); }
+vec3 pkSpec(const in vec3 L, const in vec3 V, const in vec3 N, const in vec3 f0, const in float rough){
+  vec3 H = normalize(L + V); float nh = saturate(dot(N, H)), vh = saturate(dot(V, H));
+  float al = max(rough * rough, 0.003), n = 2.0 / (al * al) - 2.0;
+  return pkFresnel(f0, vh) * ((n + 8.0) * 0.125 * RECIPROCAL_PI * pow(nh, n));
+}
+void RE_Direct_Physical( const in IncidentLight directLight, const in GeometricContext geometry, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {
+  vec3 L = directLight.direction; float nl = dot(geometry.normal, L);
+  float dotNL = saturate(nl), wrap = saturate((nl + 0.12) / 1.12);
+  vec3 irradiance = dotNL * directLight.color, wrapped = wrap * directLight.color;
+  #ifndef PHYSICALLY_CORRECT_LIGHTS
+    irradiance *= PI;
+  #else
+    wrapped *= RECIPROCAL_PI;
+  #endif
+  float clearcoatDHR = 0.0;
+  #ifdef CLEARCOAT
+    float ccDotNL = saturate(dot(geometry.clearcoatNormal, L));
+    vec3 ccIrradiance = ccDotNL * directLight.color;
+    #ifndef PHYSICALLY_CORRECT_LIGHTS
+      ccIrradiance *= PI;
+    #endif
+    clearcoatDHR = material.clearcoat * clearcoatDHRApprox(material.clearcoatRoughness, ccDotNL);
+    reflectedLight.directSpecular += ccIrradiance * material.clearcoat * pkSpec(L, geometry.viewDir, geometry.clearcoatNormal, vec3(DEFAULT_SPECULAR_COEFFICIENT), material.clearcoatRoughness);
+  #endif
+  reflectedLight.directSpecular += (1.0 - clearcoatDHR) * irradiance * pkSpec(L, geometry.viewDir, geometry.normal, material.specularColor, material.specularRoughness);
+  reflectedLight.directDiffuse += (1.0 - clearcoatDHR) * wrapped * material.diffuseColor;
+}
+`;
+  SC.lights_physical_pars_fragment = phys.slice(0, a) + shadow + own + phys.slice(b);
+  const key = 'getDirectionalDirectLightIrradiance( directionalLight, geometry, directLight );';
+  if (SC.lights_fragment_begin.indexOf(key) < 0) console.warn('lighting chunk not found');
+  SC.lights_fragment_begin = SC.lights_fragment_begin.replace(key, key + `
+		#ifdef PK_SHADOW
+		if (receiveShadow) { mat3 pkR = transpose(mat3(viewMatrix)); directLight.color *= pkShadow(cameraPosition + pkR * geometry.position, normalize(pkR * geometry.normal)); }
+		#endif`);
+}
+
 PK.buildWorld = canvas => {
   const R = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   R.outputEncoding = THREE.sRGBEncoding;
   R.toneMapping = THREE.ACESFilmicToneMapping; R.toneMappingExposure = 1.08;
-  R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
+  R.shadowMap.enabled = false;   // the engine's shadow maps are off: shadows come from my own baked map + rays (see the shader chunks)
   const scene = new THREE.Scene();
   const QL = { auto: { pr: 1.75, shadow: 2048, grass: true }, high: { pr: 2, shadow: 4096, grass: true }, medium: { pr: 1.25, shadow: 2048, grass: true }, low: { pr: 1, shadow: 1024, grass: false } };
   let qName = 'auto', prCap = 1, pr = 1, slow = 0, since = 0, forceCull = true;
@@ -218,7 +292,7 @@ PK.buildWorld = canvas => {
   const cells = [2 * C.POST / 0.032, 1 / 0.032];
   const netTex = canvasTex(64, 64, cellDraw(false), cells), netH = canvasTex(64, 64, cellDraw(true));
   const net = new THREE.Mesh(ng, parallax(std(0xffffff, { map: netTex, bumpMap: netH, bumpScale: 2, transparent: true, alphaTest: 0.3, side: THREE.DoubleSide, roughness: 1 }), netH, 0.2, false));
-  net.userData.noMerge = true; net.castShadow = true; scene.add(net);
+  net.userData.noMerge = true; scene.add(net);   // the net's shadow is a ray/plane test in the shader
   const tape = [];
   for (let i = 0; i <= 24; i++) { const x = -C.POST + (i / 24) * 2 * C.POST; tape.push(new THREE.Vector3(x, PK.netH(x) - 0.02, 0)); }
   const band = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(tape), 48, 0.03, 8), std(0xf5f7fa, { roughness: 0.6 }));
@@ -226,18 +300,17 @@ PK.buildWorld = canvas => {
   const strap = new THREE.Mesh(new THREE.PlaneGeometry(0.05, C.NC), std(0xf5f7fa, { side: THREE.DoubleSide })); strap.position.set(0, C.NC / 2, 0); scene.add(strap);
   const postM = std(0x1d232b, { roughness: 0.4, metalness: 0.6 });
   const postDraw = hgt => (g, w, h) => {
-    const base = hgt ? '#000' : '#272d35', hi = hgt ? '#fff' : '#4b5562';
+    // a plain steel tube: faint brushed grain and one collar at the top and bottom (nothing repeats)
+    const base = hgt ? '#000' : '#2a3037', hi = hgt ? '#fff' : '#566170';
     g.fillStyle = base; g.fillRect(0, 0, w, h);
-    [14, 50, 86, 122].forEach(y => { const gr = g.createLinearGradient(0, y - 6, 0, y + 6); gr.addColorStop(0, base); gr.addColorStop(0.5, hi); gr.addColorStop(1, base); g.fillStyle = gr; g.fillRect(0, y - 6, w, 12); });
-    [[16, 32], [48, 32], [16, 68], [48, 68], [16, 104], [48, 104]].forEach(([x, y]) => {
-      const r = g.createRadialGradient(x, y, 0, x, y, 6); r.addColorStop(0, hgt ? '#fff' : '#7a8592'); r.addColorStop(0.8, hgt ? '#888' : '#5a6572'); r.addColorStop(1, base); g.fillStyle = r; g.fillRect(x - 6, y - 6, 12, 12);
-    });
+    for (let i = 0; i < 90; i++) { g.fillStyle = hgt ? `rgba(255,255,255,${0.05 + srand() * 0.07})` : `rgba(255,255,255,${0.02 + srand() * 0.04})`; g.fillRect(srand() * w, 0, 1, h); }
+    [10, 118].forEach(y => { const gr = g.createLinearGradient(0, y - 6, 0, y + 6); gr.addColorStop(0, base); gr.addColorStop(0.5, hi); gr.addColorStop(1, base); g.fillStyle = gr; g.fillRect(0, y - 6, w, 12); });
   };
-  const postTex = canvasTex(64, 128, postDraw(false), [2, 5]), postH = canvasTex(64, 128, postDraw(true));
-  const postPX = parallax(std(0xffffff, { map: postTex, bumpMap: postH, bumpScale: 1.5, roughness: 0.4, metalness: 0.6 }), postH, 0.1, true);
+  const postTex = canvasTex(64, 128, postDraw(false), [1, 1]), postH = canvasTex(64, 128, postDraw(true));
+  const postPX = parallax(std(0xffffff, { map: postTex, bumpMap: postH, bumpScale: 1.5, roughness: 0.4, metalness: 0.6 }), postH, 0.06, true);
   [C.POST, -C.POST].forEach(x => {
     const p = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.97, 14), postPX); p.userData.noMerge = true; p.position.set(x, 0.485, 0); p.castShadow = true; scene.add(p);
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.052, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), postM); cap.position.set(x, 0.97, 0); scene.add(cap);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.018, 14), postM); cap.position.set(x, 0.979, 0); scene.add(cap);
     const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.04, 18), postM); foot.position.set(x, 0.02, 0); foot.receiveShadow = true; scene.add(foot);
   });
 
@@ -657,7 +730,7 @@ PK.buildWorld = canvas => {
     const h = hash(id || name), g = new THREE.Group(), upper = new THREE.Group(); g.add(upper);
     const skin = std(SKIN[h % 5], { roughness: 0.65 }), hair = std(HAIR[(h >> 3) % 5], { roughness: 0.8 });
     const shirt = std(TEAM[team], { roughness: 0.78 }), shorts = std(0x1c2436, { roughness: 0.85 }), shoe = std(0xf4f5f7, { roughness: 0.5 }), dark = std(0x141414, { roughness: 0.3 });
-    const M = (geo, mat, x, y, z, parent) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m; };
+    const M = (geo, mat, x, y, z, parent) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = false; parent.add(m); return m; };   // players cast ray-traced shadows
     const tp = [[0, 0], [0.165, 0], [0.19, 0.12], [0.205, 0.32], [0.2, 0.44], [0.15, 0.53], [0.06, 0.57], [0, 0.57]].map(([x, y]) => new THREE.Vector2(x, y));
     M(new THREE.LatheGeometry(tp, 22), shirt, 0, 0.84, 0, upper).scale.z = 0.72;
     M(new THREE.CylinderGeometry(0.188, 0.2, 0.22, 20), shorts, 0, 0.8, 0, upper).scale.z = 0.78;
@@ -696,8 +769,10 @@ PK.buildWorld = canvas => {
     g.traverse(o => { if (!o.isMesh || inPad.has(o)) return;
       const ty = o.geometry.type; if ((ty === 'SphereGeometry' && o.geometry.parameters.radius < 0.03) || ty === 'BoxGeometry') { det.push(o); return; }
       const lo = mkLo(o.geometry); if (lo) lodM.push({ m: o, hi: o.geometry, lo }); });
+    g.traverse(patchObj);
     scene.add(g);
-    return { g, lodM, det, lodL: 0, upper, armL, armR, legL, legR, pad, sw: null, swT: -9, k: 'd', vx: 0, vz: 0, ph: 0, lp: null, cheer: -9, seed: (h % 100) / 10 };
+    const rec = { g, lodM, det, lodL: 0, upper, armL, armR, legL, legR, pad, sw: null, swT: -9, k: 'd', vx: 0, vz: 0, ph: 0, lp: null, cheer: -9, seed: (h % 100) / 10 };
+    avs.push(rec); return rec;
   };
   const animAvatar = (a, now, dt) => {
     const p = a.g.position, th = a.g.rotation.y;
@@ -767,13 +842,56 @@ PK.buildWorld = canvas => {
     });
   };
   const update = (dt, now) => {
-    clouds.rotation.y += dt * 0.002;
+    clouds.rotation.y += dt * 0.002; updatePlayers();
     for (const P of [sparks, dust]) for (const q of P) {
       if (q.life <= 0) continue;
       q.life -= dt; if (q.life <= 0) { q.s.visible = false; continue; }
       const f = q.life / q.max; q.v.y -= q.g * dt;
       q.s.position.addScaledVector(q.v, dt); q.s.scale.setScalar(q.size * (1 + q.grow * (1 - f))); q.s.material.opacity = f * (P === sparks ? 1 : 0.5);
     }
+  };
+
+  // ---- baked static shadows + shared shader uniforms ----
+  const avs = [], pkU = {
+    pkDepth: { value: null }, pkSM: { value: new THREE.Matrix4() }, pkTexel: { value: new THREE.Vector2(1 / 2048, 1 / 2048) }, pkSun: { value: sunDir },
+    pkA: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, pkB: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, pkN: { value: 0 },
+  };
+  const patchMat = m => {
+    if (!m || !m.isMeshStandardMaterial || m.userData.pk) return; m.userData.pk = true;
+    const prev = m.onBeforeCompile, key = String(m.customProgramCacheKey());
+    m.onBeforeCompile = (sh, r) => { prev.call(m, sh, r); Object.assign(sh.uniforms, pkU); sh.fragmentShader = '#define PK_SHADOW\n' + sh.fragmentShader; };
+    m.customProgramCacheKey = () => 'pk|' + key; m.needsUpdate = true;
+  };
+  const patchObj = o => { if (o.material) [].concat(o.material).forEach(patchMat); };
+  scene.traverse(patchObj);
+  const sunCam = new THREE.OrthographicCamera(-15, 15, 16, -16, 10, 80);
+  sunCam.position.copy(sunDir).multiplyScalar(40); sunCam.lookAt(0, 0, 0); sunCam.updateMatrixWorld(); sunCam.layers.set(2);
+  let bakedSize = 0, bakeRT = null;
+  const bakeShadows = size => {                       // renders every static caster once from the sun; never touched again
+    if (bakeRT) { bakeRT.depthTexture.dispose(); bakeRT.dispose(); }
+    const rt = bakeRT = new THREE.WebGLRenderTarget(size, size, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false });
+    rt.depthTexture = new THREE.DepthTexture(size, size, THREE.UnsignedIntType); rt.depthTexture.minFilter = rt.depthTexture.magFilter = THREE.NearestFilter;
+    const dyn = new Set([cam, ...avs.map(a => a.g)]), marked = [];
+    const walk = o => { if (dyn.has(o)) return; if (o.isMesh && o.castShadow) { o.layers.enable(2); marked.push(o); } o.children.forEach(walk); };
+    walk(scene);
+    for (const sp of Object.values(species)) { const m = sp.mesh[0]; sp.list.forEach((tr, i) => m.setMatrixAt(i, tr.M)); m.count = sp.list.length; m.visible = true; m.instanceMatrix.needsUpdate = true; m.layers.enable(2); marked.push(m); }
+    const ov = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, colorWrite: false, fog: false }), fog = scene.fog, bg = scene.background;
+    scene.fog = null; scene.background = null; scene.overrideMaterial = ov;
+    R.setRenderTarget(rt); R.render(scene, sunCam); R.setRenderTarget(null);
+    scene.overrideMaterial = null; scene.fog = fog; scene.background = bg; ov.dispose();
+    marked.forEach(o => o.layers.disable(2));
+    pkU.pkDepth.value = rt.depthTexture; pkU.pkSM.value.multiplyMatrices(sunCam.projectionMatrix, sunCam.matrixWorldInverse); pkU.pkTexel.value.set(1 / size, 1 / size);
+    bakedSize = size; forceCull = true;
+  };
+  const updatePlayers = () => {                       // each player = a leg capsule + a torso/head capsule, ray-traced in the shader
+    let n = 0;
+    for (let i = avs.length - 1; i >= 0; i--) if (!avs[i].g.parent) avs.splice(i, 1);
+    for (const a of avs) {
+      if (n >= 4 || !a.g.visible) continue; const p = a.g.position;
+      pkU.pkA.value[2 * n].set(p.x, p.y + 0.08, p.z, 0.15); pkU.pkB.value[2 * n].set(p.x, p.y + 0.78, p.z, 0);
+      pkU.pkA.value[2 * n + 1].set(p.x, p.y + 0.86, p.z, 0.23); pkU.pkB.value[2 * n + 1].set(p.x, p.y + 1.58, p.z, 0); n++;
+    }
+    pkU.pkN.value = 2 * n;
   };
 
   return {
@@ -827,7 +945,7 @@ PK.buildWorld = canvas => {
     setQuality(name) {
       if (!QL[name]) name = 'auto'; qName = name; const q = QL[name];
       prCap = Math.min(window.devicePixelRatio || 1, q.pr); pr = prCap; slow = 0; since = 0;
-      if (sun.shadow.mapSize.x !== q.shadow) { sun.shadow.mapSize.set(q.shadow, q.shadow); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
+      if (bakedSize !== q.shadow) bakeShadows(q.shadow);
       if (grassMesh) grassMesh.visible = q.grass;
       applyPR();
     },
@@ -839,7 +957,7 @@ PK.buildWorld = canvas => {
       if (slow >= 45 && pr > 0.65) { pr = Math.max(0.65, pr * 0.85); slow = 0; applyPR(); }
     },
     resize() { applyPR(); },
-    stats, species, render() { cullStep(); R.render(scene, cam); },
+    stats, species, pkU, render() { cullStep(); R.render(scene, cam); },
   };
 };
 })();
