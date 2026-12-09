@@ -13,6 +13,10 @@ First-person pickleball in the browser. Play against bots, or with up to three f
 
 The host's browser runs the match, so if the host leaves, the match ends.
 
+## Story mode
+
+Climb a 15-level ladder against bots, from neighborhood parks (DUPR 2.5) through club ladders, DUPR open play and pickleball events up to the pro tour (DUPR 7.0). Every level is a first-to-11 match, win by 2. The bots get faster, steadier, quicker to react and bolder with the lines as you climb, and doubles levels give you a partner bot. Clear a level to unlock the next; a bigger win earns more stars. Progress is saved in your browser. All players in story mode are fictional.
+
 ## Scoring
 
 Traditional side-out scoring, as in the USA Pickleball rules: only the serving team scores, the score is

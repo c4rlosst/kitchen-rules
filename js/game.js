@@ -214,7 +214,11 @@ G.startGame = (humans, dbl) => {
   const t = [[], []], n = {}; S.bots = {}; S.botN = 0;
   humans.slice(0, 4).forEach((id, i) => { t[i % 2].push(id); n[id] = G.nameOf(id); });
   const want = dbl || humans.length > 2 ? 2 : 1;
-  for (const ti of [0, 1]) while (t[ti].length < want) { const id = 'bot' + (++S.botN); t[ti].push(id); n[id] = PK.BOTN[(S.botN - 1) % 4]; S.bots[id] = PK.newBot(id, ti); }
+  const lv = S.story, slot = [0, 0];                    // story mode: named opponents with their own difficulty
+  for (const ti of [0, 1]) while (t[ti].length < want) {
+    const id = 'bot' + (++S.botN), k = slot[ti]++; t[ti].push(id);
+    n[id] = lv ? (ti ? lv.names[k] || lv.names[0] : lv.partner) : PK.BOTN[(S.botN - 1) % 4]; S.bots[id] = PK.newBot(id, ti, lv ? (ti ? lv.opp : lv.par) : null);
+  }
   // the first serve of a game is called 0-0-2: that team gets only one server before the side-out
   S.g = { gid: Math.random().toString(36).slice(2, 8), ph: 'serve', sc: [0, 0], srv: 0, pt: 1, t, n, msg: '', mw: -1, win: -1, hc: 0, lt: -1,
     sn: want > 1 ? 2 : 1, sid: t[0][0], pos: [t[0].slice(), t[1].slice()], res: '' };

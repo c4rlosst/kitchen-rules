@@ -52,7 +52,8 @@ const enterGame = () => {
   setText('pauseTitle', S.online ? 'Menu' : 'Paused');
   setText('pauseNote', S.online ? 'Online matches can’t be paused: the rally keeps going.' : 'The match is frozen until you resume.');
   if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();   // the keyboard goes to the game
-  S.mode = 'game'; show('menu', false); show('room', false); show('hud', true); show('pause', false); show('endCard', false);
+  show('levelTag', !!S.story); if (S.story) setText('levelTag', `Story ${S.storyIdx + 1}/${PK.LEVELS.length} · ${S.story.name} · DUPR ${S.story.rating.toFixed(1)}`);
+  S.mode = 'game'; show('menu', false); show('room', false); show('story', false); show('hud', true); show('pause', false); show('endCard', false);
   W.setTeam(Math.max(0, G.myTeam()));
   show('voiceRow2', S.online && PK.Voice.available());
 };
@@ -60,22 +61,62 @@ const toMenu = msg => {
   if (S.online) Net.leave();
   PK.Voice.stop(); voiceUI();
   S.online = false; S.host = false; S.mode = 'menu';
-  clearAvatars(); startDemo();
-  ['hud', 'room', 'pause', 'endCard'].forEach(id => show(id, false)); show('menu', true);
+  S.story = null; clearAvatars(); startDemo();
+  ['hud', 'room', 'pause', 'endCard', 'story', 'levelTag'].forEach(id => show(id, false)); show('menu', true);
   if (msg) setText('netNote', msg);
   try { document.exitPointerLock(); } catch (e) { /* not locked */ }
 };
 const practice = dbl => {
-  G.audio(); G.reset(); clearAvatars(); S.online = false; S.host = true; S.dbl = dbl;
+  G.audio(); G.reset(); clearAvatars(); S.story = null; S.online = false; S.host = true; S.dbl = dbl;
   G.startGame([S.pid], dbl); enterGame(); lock();
 };
 $('solo1').onclick = () => practice(false);
 $('solo2').onclick = () => practice(true);
 
+// ---- story mode: climb from the parks to the pro tour ----
+const startStory = i => {
+  const lv = PK.LEVELS[i]; G.audio(); G.reset(); clearAvatars();
+  S.story = lv; S.storyIdx = i; S.online = false; S.host = true; S.dbl = lv.dbl;
+  G.startGame([S.pid], lv.dbl); enterGame(); lock();
+};
+const renderStory = () => {
+  const box = $('storyList'); box.textContent = '';
+  setText('storyDupr', PK.Story.dupr().toFixed(1));
+  PK.TIERS.forEach((tier, ti) => {
+    const sec = document.createElement('section'), h = document.createElement('h3'), p = document.createElement('p'), row = document.createElement('div');
+    sec.className = 'tier'; row.className = 'lvs'; h.textContent = tier.name; p.textContent = tier.blurb; sec.append(h, p);
+    PK.LEVELS.forEach((lv, i) => {
+      if (lv.tier !== ti) return;
+      const b = document.createElement('button'), a = document.createElement('b'), c = document.createElement('span'), s = document.createElement('em'), ok = PK.Story.open(i), st = PK.Story.stars(i);
+      b.className = 'lv'; b.disabled = !ok; b.type = 'button';
+      a.textContent = `${i + 1}. ${lv.name}`;
+      c.textContent = `${lv.dbl ? 'Doubles' : 'Singles'} vs ${lv.names.join(' & ')} · DUPR ${lv.rating.toFixed(1)}`;
+      s.textContent = !ok ? 'Locked: clear the level before' : st ? '★'.repeat(st) + '☆'.repeat(3 - st) : 'New';
+      b.append(a, c, s); b.onclick = () => startStory(i); row.append(b);
+    });
+    sec.append(row); box.append(sec);
+  });
+};
+const storyOver = g => {
+  const lv = S.story, i = S.storyIdx, won = g.win === 0, margin = Math.abs(g.sc[0] - g.sc[1]);
+  if (won) {
+    const stars = margin >= 8 ? 3 : margin >= 5 ? 2 : 1; PK.Story.clear(i, stars);
+    setText('endTitle', i + 1 === PK.LEVELS.length ? 'You made it to the top!' : 'Level cleared!');
+    setText('endSub', `${lv.name} · ${g.sc[0]}–${g.sc[1]} · ${'★'.repeat(stars)}${'☆'.repeat(3 - stars)} · Your DUPR: ${PK.Story.dupr().toFixed(1)}`);
+  } else { setText('endTitle', 'Not this time'); setText('endSub', `${g.sc[0]}–${g.sc[1]} against ${lv.names.join(' & ')}. Rally again and go for it.`); }
+  $('endTitle').style.color = won ? '#e3f23a' : '#ff6b4a';
+  show('storyNext', won && i + 1 < PK.LEVELS.length); show('storyMap', true); setText('again', 'Retry level');
+};
+$('storyBtn').onclick = () => { renderStory(); show('menu', false); show('story', true); };
+$('storyBack').onclick = () => { show('story', false); show('menu', true); };
+$('storyReset').onclick = () => { if (confirm('Reset your story progress?')) { PK.Story.reset(); renderStory(); } };
+$('storyNext').onclick = () => startStory(S.storyIdx + 1);
+$('storyMap').onclick = () => { toMenu(); renderStory(); show('menu', false); show('story', true); };
+
 const LET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const openRoom = code => { setText('roomCode', code); show('menu', false); show('room', true); renderRoom(); };
 const goOnline = async (code, host) => {
-  G.audio(); G.reset(); clearAvatars(); S.online = true; S.host = host; S.joinAt = S.now; S.hostSeen = 0;
+  G.audio(); G.reset(); clearAvatars(); S.story = null; S.online = true; S.host = host; S.joinAt = S.now; S.hostSeen = 0;
   if (host) S.g = { gid: '', ph: 'lobby', sc: [0, 0], srv: 0, pt: 0, t: [[], []], n: {}, msg: '', mw: -1, win: -1, hc: 0, lt: -1 };
   openRoom(code);
   try { await Net.join(code, G.onPeers, host); G.push(true); }
@@ -151,6 +192,7 @@ S.onPhase = (ph, prev) => {
     setText('endSub', `Final score ${hi}–${lo}.`);
     $('endTitle').style.color = PK.TEAMCSS[g.win];
     show('again', S.host); setText('endWait', S.host ? '' : 'Waiting for the host to start a rematch…');
+    if (S.story) storyOver(g); else { show('storyNext', false); show('storyMap', false); setText('again', 'Play again'); }
     show('endCard', true); show('pause', false);
     try { document.exitPointerLock(); } catch (e) { /* not locked */ }
   } else if (prev === 'over' || prev === 'lobby' || prev === '') { show('endCard', false); W.setTeam(Math.max(0, G.myTeam())); }

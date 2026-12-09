@@ -42,6 +42,13 @@ h2{font-size:24px;line-height:1.1;margin:22px 0 10px}
 label.f{display:block;color:var(--mut);font-size:14px}
 label.f input{margin-top:6px;color:var(--ink)}
 .row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1 1 140px}
+.tier{margin:14px 0 6px}.tier h3{margin:0;font-size:18px}.tier p{margin:2px 0 8px;color:var(--mut);font-size:14px}
+.lvs{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.lv{display:flex;flex-direction:column;align-items:flex-start;gap:2px;height:auto;min-height:74px;padding:10px 14px;text-align:left}
+.lv b{font-weight:600}.lv span{color:var(--mut);font-size:13px}.lv em{font-style:normal;color:var(--ball);font-size:14px}
+.lv:disabled em{color:var(--mut)}
+#storyList{max-height:58vh;overflow:auto;padding-right:4px}
+#levelTag{position:fixed;left:50%;bottom:64px;transform:translateX(-50%);padding:4px 14px;border-radius:999px;background:var(--glass);border:1px solid var(--line);font-size:13px;color:var(--mut);pointer-events:none;z-index:5}
 .note{color:var(--mut);font-size:14px;margin:10px 0 0;min-height:42px}
 .how{background:rgba(31,95,174,.35);border:1px solid var(--line);border-radius:16px;padding:4px 20px 18px}
 .keys,.rules{list-style:none;margin:0;padding:0}
@@ -145,6 +152,9 @@ kbd{font:600 13px Rubik,sans-serif;background:rgba(255,255,255,.12);border:1px s
           <button id="joinBtn" type="submit">Join</button>
         </form>
         <p id="netNote" class="note"></p>
+        <h2>Story mode</h2>
+        <button id="storyBtn" class="big" style="width:100%">Climb the ranks</button>
+        <p class="note" style="min-height:0">Parks, DUPR, events, then the pros. Beat each level to unlock the next.</p>
         <h2>Practice</h2>
         <div class="row"><button id="solo1">1 vs 1 with a bot</button><button id="solo2">2 vs 2 with bots</button></div>
       </section>
@@ -204,21 +214,32 @@ kbd{font:600 13px Rubik,sans-serif;background:rgba(255,255,255,.12);border:1px s
   </div>
 </div>
 
+<div id="story" class="ovl" hidden>
+  <div class="card">
+    <header><div><h1>Story mode</h1><p>Your DUPR: <strong id="storyDupr">2.0</strong>. Win each level to unlock the next one; bigger wins earn more stars.</p></div></header>
+    <div id="storyList"></div>
+    <div class="row" style="margin-top:16px"><button id="storyBack">Back</button><button id="storyReset">Reset progress</button></div>
+  </div>
+</div>
+
+<div id="levelTag" hidden></div>
+
 <div id="endCard" class="ovl" hidden>
   <div class="card narrow">
     <h2 id="endTitle" style="font-size:44px;margin:0 0 6px"></h2>
     <p id="endSub" style="color:var(--mut);margin:0 0 18px"></p>
     <p id="endWait" style="color:var(--mut)"></p>
-    <div class="row"><button id="again" class="big">Play again</button><button id="quit2">Main menu</button></div>
+    <div class="row"><button id="storyNext" class="big" hidden>Next level</button><button id="again" class="big">Play again</button><button id="storyMap" hidden>Story map</button><button id="quit2">Main menu</button></div>
   </div>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="js/physics.js?v=20261209i"></script>
-<script src="js/world.js?v=20261209i"></script>
-<script src="js/bot.js?v=20261209i"></script>
-<script src="js/net.js?v=20261209i"></script>
-<script src="js/game.js?v=20261209i"></script>
-<script src="js/main.js?v=20261209i"></script>
+<script src="js/physics.js?v=20261209j"></script>
+<script src="js/world.js?v=20261209j"></script>
+<script src="js/bot.js?v=20261209j"></script>
+<script src="js/story.js?v=20261209j"></script>
+<script src="js/net.js?v=20261209j"></script>
+<script src="js/game.js?v=20261209j"></script>
+<script src="js/main.js?v=20261209j"></script>
 </body>
 </html>

@@ -2,7 +2,10 @@
 (() => {
 const PK = window.PK, C = PK.C;
 PK.BOTN = ['Robo Rita', 'Dinkbot', 'Sir Volley', 'Lob Ness'];
-PK.newBot = (id, t) => ({ id, t, x: 0, z: PK.side(t) * 6.5, yaw: t ? Math.PI : 0, sw: 0, k: 'd', plan: null, key: -1, wait: 0, home: 0, half: 0, skill: PK.rnd(0.84, 0.95) });
+const BASE = { err: 0.06, react: 0, smash: 0.8, lob: 0.18, drop: 0.3, spread: 2.4 };
+// prof (optional): the story-mode difficulty profile; without one a bot plays at the default practice level
+PK.newBot = (id, t, prof) => ({ id, t, x: 0, z: PK.side(t) * 6.5, yaw: t ? Math.PI : 0, sw: 0, k: 'd', plan: null, key: -1, wait: 0, home: 0, half: 0, planned: true, reactAt: 0,
+  skill: prof ? prof.skill * PK.rnd(0.98, 1.02) : PK.rnd(0.84, 0.95), p: Object.assign({}, BASE, prof || {}) });
 
 // X: { ball, g, form, now, hc, launchId, partnerHuman(bot), oppAtNet(team), hit(bot, p, v, nb, kit, serve, kind) }
 const plan = (bot, X) => {
@@ -35,13 +38,15 @@ PK.botThink = (bot, X, dt) => {
       if (X.now > bot.wait) {
         bot.wait = 0;
         const k = Math.random() < 0.7 ? 'd' : 's', p = ball.p.slice();
-        const v = PK.shotTo(p, -X.form.sx * PK.rnd(0.8, 2.2), bot.t, k, 0.95 * bot.skill, true);
+        const fault = Math.random() < bot.p.err * 0.45;       // a shaky server sometimes throws it wide
+        const v = PK.shotTo(p, -X.form.sx * (fault ? PK.rnd(3.5, 4.5) : PK.rnd(0.8, 2.2)), bot.t, k, Math.min(1, 0.95 * bot.skill), true);
         X.hit(bot, p, v, 0, false, k);
       }
     }
   } else if (g.ph === 'rally' && !ball.held) {
     if (ball.last !== bot.t) {
-      if (bot.key !== X.launchId) { bot.key = X.launchId; bot.plan = plan(bot, X); }
+      if (bot.key !== X.launchId) { bot.key = X.launchId; bot.plan = null; bot.planned = false; bot.reactAt = X.now + bot.p.react * PK.rnd(0.8, 1.2); }
+      if (!bot.planned && X.now >= bot.reactAt) { bot.plan = plan(bot, X); bot.planned = true; }   // slower players start moving later
       if (bot.plan) [tx, tz] = bot.plan;
     } else {
       tx = bot.half && X.partnerOn(bot) ? bot.half * 1.4 : ball.p[0] * 0.3;
@@ -66,10 +71,10 @@ PK.botSwing = (bot, X) => {
   const q = PK.contact(ball.p, bot.x, bot.z, bot.t ? Math.PI : 0);
   if (q < 0 || (q < 0.6 && !(ball.p[1] < 0.4 && ball.v[1] < 0))) return;
   const atNet = X.oppAtNet(bot.t), p = ball.p.slice(), nb = ball.nb;
-  const k = p[1] > C.SMASH && X.hc > 2 && Math.random() < 0.8 ? 'x' : atNet && Math.random() < 0.18 ? 'l' : Math.random() < (atNet ? 0.5 : 0.3) ? 's' : 'd';
+  const k = p[1] > C.SMASH && X.hc > 2 && Math.random() < bot.p.smash ? 'x' : atNet && Math.random() < bot.p.lob ? 'l' : Math.random() < (atNet ? bot.p.drop + 0.2 : bot.p.drop) ? 's' : 'd';
   // unforced errors get likelier as the rally drags on
-  const miss = Math.random() < 0.06 + Math.min(0.14, X.hc * 0.007);
-  const tx = miss ? (Math.random() < 0.5 ? -1 : 1) * PK.rnd(3.25, 4.2) : PK.rnd(-2.4, 2.4);
+  const miss = Math.random() < bot.p.err * (1 + Math.min(2.3, X.hc * 0.12));
+  const tx = miss ? (Math.random() < 0.5 ? -1 : 1) * PK.rnd(3.25, 4.2) : PK.rnd(-bot.p.spread, bot.p.spread);
   const r = k === 'x' || k === 'l' ? 1 : Math.random(), top = r < 0.25 ? PK.rnd(0.5, 1) : r < 0.42 ? -PK.rnd(0.5, 1) : 0;
   const sp = PK.spin(top, Math.random() < 0.15 ? PK.rnd(-0.8, 0.8) : 0, bot.t), bh = PK.isBackhand(p, bot.x, bot.z, bot.t ? Math.PI : 0);
   const v = PK.shotTo(p, tx, bot.t, k, PK.clamp(q * bot.skill * PK.rnd(0.9, 1.08), 0.2, 1), false, sp, bh);
