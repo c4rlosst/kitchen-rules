@@ -4,6 +4,30 @@ const PK = window.PK, C = PK.C;
 const TEAM = [0xff6b4a, 0x8b6cff];
 PK.TEAMCSS = ['#ff6b4a', '#8b6cff'];
 const lin = c => new THREE.Color(c).convertSRGBToLinear();
+
+// ---- animation helpers ----
+const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
+const ease = x => 0.5 - 0.5 * Math.cos(Math.PI * clampN(x, 0, 1));          // slow-fast-slow
+const easeOut = x => 1 - Math.pow(1 - clampN(x, 0, 1), 3);                  // fast start, soft landing
+// a racket stroke over t = 0..1: [coil, strike]. coil = the quick wind-up, strike = the sweep through and follow-through
+const swingCurve = t => [
+  t < 0.06 ? ease(t / 0.06) : 1 - ease((t - 0.06) / 0.14),
+  t < 0.06 ? 0 : t < 0.3 ? easeOut((t - 0.06) / 0.24) : 0.5 + 0.5 * Math.cos(Math.PI * clampN((t - 0.3) / 0.7, 0, 1)),
+];
+// keyframed pose: keys = [[time, [x,y,z], [rx,ry,rz]], ...]; smooth between keys
+const keyPose = (keys, t) => {
+  let i = 1; while (i < keys.length - 1 && t > keys[i][0]) i++;
+  const a = keys[i - 1], b = keys[i], u = clampN((t - a[0]) / (b[0] - a[0]), 0, 1), e = u * u * (3 - 2 * u);
+  return [0, 1, 2].map(k => a[1][k] + (b[1][k] - a[1][k]) * e).concat([0, 1, 2].map(k => a[2][k] + (b[2][k] - a[2][k]) * e));
+};
+const OVERHEAD = [
+  [0, [0.33, -0.44, -0.62], [-0.25, 0, -0.42]],
+  [0.2, [0.2, 0.06, -0.5], [0.75, 0, -0.15]],        // paddle up over the shoulder
+  [0.38, [0.06, -0.5, -0.72], [-1.0, 0.1, -0.1]],     // slam down through the ball
+  [0.56, [0.1, -0.56, -0.7], [-1.15, 0.1, -0.15]],
+  [1, [0.33, -0.44, -0.62], [-0.25, 0, -0.42]],
+];
+const tmpV = new THREE.Vector3();
 let seed = 7;
 const srand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 const canvasTex = (w, h, draw, rep) => {
@@ -360,7 +384,7 @@ PK.buildWorld = canvas => {
   const wrist = new THREE.Mesh(new THREE.CylinderGeometry(0.037, 0.037, 0.055, 16), bandM); wrist.quaternion.copy(fore.quaternion);
   wrist.position.copy(dir).multiplyScalar(0.06).add(wristAt); fp.add(wrist);
   const fpRest = { x: 0.33, y: -0.44, z: -0.62 };
-  let fpT = -9, fpK = 'd', fpSide = 1;
+  let fpT = -9, fpK = 'd', fpSide = 1, fpBack = 0, fpPre = 0, fpMv = 0, fpRun = 0, fpLat = 0;
 
   // ---- players ----
   const SKIN = [0xf1c7a1, 0xe2aa80, 0xc68b59, 0x8d5a3b, 0x5c3a24], HAIR = [0x2b1d14, 0x5a3a22, 0xd8b26a, 0x161616, 0x9a4a24];
@@ -402,27 +426,59 @@ PK.buildWorld = canvas => {
     });
     const armL = limb(-0.235, 1.35, 0.045, 0.44, upper, true), armR = limb(0.235, 1.35, 0.045, 0.44, upper, true);
     M(new THREE.SphereGeometry(0.048, 12, 10), skin, 0, -0.53, 0, armL); M(new THREE.SphereGeometry(0.048, 12, 10), skin, 0, -0.53, 0, armR);
+    upper.rotation.order = 'YXZ';
     const pad = paddle(); pad.position.set(0, -0.6, 0); pad.rotation.x = -1.4; armR.add(pad);
     const blob = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0x000000, map: soft, transparent: true, opacity: 0.32, depthWrite: false }));
     blob.rotation.x = -Math.PI / 2; blob.position.y = 0.025; g.add(blob);
     const tag = label(name, team); tag.position.y = 2.08; g.add(tag);
     scene.add(g);
-    return { g, upper, armL, armR, legL, legR, sw: null, swT: -9, k: 'd', spd: 0, ph: 0, lp: null, seed: (h % 100) / 10 };
+    return { g, upper, armL, armR, legL, legR, pad, sw: null, swT: -9, k: 'd', vx: 0, vz: 0, ph: 0, lp: null, cheer: -9, seed: (h % 100) / 10 };
   };
   const animAvatar = (a, now, dt) => {
-    const p = a.g.position;
-    if (a.lp && dt > 0) { const sp = Math.hypot(p.x - a.lp.x, p.z - a.lp.z) / dt; a.spd += (Math.min(sp, 8) - a.spd) * Math.min(1, dt * 8); }
-    a.lp = a.lp || new THREE.Vector3(); a.lp.copy(p);
-    a.ph += a.spd * dt * 2.7;
-    const amp = Math.min(0.8, a.spd * 0.16), sw = Math.sin(a.ph) * amp;
-    a.legL.rotation.x = sw; a.legR.rotation.x = -sw;
-    a.armL.rotation.set(0.35 - sw * 0.8, 0, -0.16);
-    a.upper.position.y = Math.abs(Math.sin(a.ph)) * amp * 0.05 + Math.sin(now * 2.2 + a.seed) * 0.006 - Math.min(0.05, a.spd * 0.01);
-    const soft_ = 'sl'.includes(a.k.toLowerCase()), over = a.k.toLowerCase() === 'x', bh = a.k !== a.k.toLowerCase();
-    const t = (now - a.swT) / (soft_ ? 0.42 : 0.3), s = t >= 0 && t < 1 ? Math.sin(t * Math.PI) : 0, m = soft_ ? 0.55 : 1;
-    if (over && t >= 0 && t < 1) a.armR.rotation.set(2.9 - 2.2 * t, 0, 0.1);
-    else if (bh && t >= 0 && t < 1) a.armR.rotation.set(0.9 + 0.7 * s * m, -1.2 * s * m, -0.6 + 0.8 * s * m);
-    else a.armR.rotation.set(0.75 + 1.1 * s * m, 1.1 * s * m, 0.14 - 0.2 * s * m);
+    const p = a.g.position, th = a.g.rotation.y;
+    // smoothed ground velocity, split into "forward" and "to my right" so shuffling sideways looks different from running
+    if (a.lp && dt > 0) {
+      let vx = (p.x - a.lp.x) / dt, vz = (p.z - a.lp.z) / dt; const s = Math.hypot(vx, vz);
+      if (s > 8) { vx *= 8 / s; vz *= 8 / s; }
+      const k = Math.min(1, dt * 8); a.vx += (vx - a.vx) * k; a.vz += (vz - a.vz) * k;
+    }
+    a.lp = a.lp || new THREE.Vector3(); a.lp.set(p.x, 0, p.z);
+    const spd = Math.hypot(a.vx, a.vz), sn = Math.sin(th), cs = Math.cos(th);
+    const lf = -a.vx * sn - a.vz * cs, lr = a.vx * cs - a.vz * sn;
+    const mv = Math.min(1, spd / 2.2), nf = spd > 0.2 ? lf / spd : 0, nr = spd > 0.2 ? lr / spd : 0;
+    a.ph += spd * dt * 2.7;
+    const amp = Math.min(0.75, spd * 0.15), sw = Math.sin(a.ph) * amp;
+    // which stroke, and how far through it
+    const kd = a.k.toLowerCase(), bh = a.k !== kd, over = kd === 'x', lob = kd === 'l', soft_ = kd === 's' || lob;
+    const t = (now - a.swT) / (over ? 0.55 : soft_ ? 0.45 : 0.32), on = t >= 0 && t < 1;
+    const [coil, hit0] = on ? swingCurve(t) : [0, 0], m = soft_ ? 0.6 : 1, hit = hit0 * m, sd = bh ? -1 : 1;
+    // legs: stride along the direction of travel; set the feet wide when waiting, sink into the shot
+    const sink = on ? Math.sin(Math.PI * Math.min(1, t * 1.5)) * (soft_ ? 0.16 : 0.08) : 0;
+    const stance = 0.12 * (1 - mv) + 0.06 * mv + sink;
+    a.legL.rotation.set(sw * nf, 0, -stance + sw * nr);
+    a.legR.rotation.set(-sw * nf, 0, stance - sw * nr);
+    // the hips ride at the height that keeps the lower foot on the court: they dip as the stride opens, and when the stance is wide
+    const cl = Math.cos(a.legL.rotation.x) * Math.cos(a.legL.rotation.z), cr = Math.cos(a.legR.rotation.x) * Math.cos(a.legR.rotation.z);
+    const hip = 0.005 + 0.835 * Math.max(cl, cr);
+    a.legL.position.y = a.legR.position.y = hip;
+    // torso: lean into a run, crouch forward when set, wind up and uncoil through a stroke
+    let leanF = clampN(lf * 0.04, -0.12, 0.28) + 0.11 * (1 - mv), leanS = clampN(lr * 0.022, -0.15, 0.15), twist = 0;
+    if (over) leanF += -0.3 * coil + 0.38 * hit0; else { leanF += 0.14 * hit; twist = sd * (-0.2 * coil * m + 0.42 * hit); }
+    a.upper.rotation.set(-leanF, twist, -leanS);
+    tmpV.set(0, 0.84, 0).applyEuler(a.upper.rotation);      // keep the waist over the hips while leaning
+    a.upper.position.set(-tmpV.x, hip - tmpV.y + Math.sin(now * 2.2 + a.seed) * 0.005, -tmpV.z);
+    // arms
+    let lx = 0.32 - sw * nf * 0.9 - 0.3 * hit, lz = -0.18 - 0.12 * (1 - mv) - (on ? 0.35 * hit : 0);
+    const sway = Math.sin(now * 1.7 + a.seed) * 0.03 * (1 - mv);
+    if (over && on) { a.armR.rotation.set(0.75 + 2.25 * coil - 0.4 * hit0, 0, 0.1); lx = 1.5 * coil + 0.3 - 0.6 * hit0; lz = -0.3; }
+    else if (lob && on) a.armR.rotation.set(0.75 - 0.5 * coil + 1.3 * hit0, 0, 0.14);
+    else a.armR.rotation.set(0.75 + sway + sw * nf * 0.12 + 0.8 * hit - 0.3 * coil * m, 0, 0.14 + sd * (0.5 * coil * m - 0.75 * hit));
+    // after a won point: arm up, little bounces
+    let hop = over && on ? Math.sin(Math.PI * Math.min(1, t / 0.7)) * 0.2 : 0;
+    const ch = 1 - (now - a.cheer) / 1.5;
+    if (ch > 0) { lx = lx + (2.7 + Math.sin(now * 14) * 0.15 - lx) * Math.min(1, ch * 3); lz = lz + (-0.4 - lz) * Math.min(1, ch * 3); hop += Math.abs(Math.sin((now - a.cheer) * 8)) * 0.1 * Math.min(1, ch * 2); }
+    a.armL.rotation.set(lx, 0, lz);
+    p.y = hop;
   };
 
   const updateBall = (b, dt, on, showMarker, now) => {
@@ -463,22 +519,40 @@ PK.buildWorld = canvas => {
       aimM.opacity = locked ? 0.95 : 0.4;
       aim.scale.setScalar(locked ? 0.8 + Math.sin(now * 12) * 0.06 : 1);
     },
-    swingFP(k, now) { fpT = now; fpK = k; },
+    swingFP(k, now) { fpT = now; fpK = k; fpPre = Math.min(1, fpBack); },
     // side: 1 forehand, -1 backhand; wind: [up, sideways, pull back 0..1] while a swing is charging, else null
-    updateFP(now, show, side, wind, dt) {
+    // mv: { v: speed, st: step phase, lat: sideways speed, run } so the paddle sways with your stride. returns a small camera kick.
+    updateFP(now, show, side, wind, dt, mv) {
       fp.visible = show;
-      const soft_ = 'sl'.includes(fpK.toLowerCase()), over = fpK.toLowerCase() === 'x', t = (now - fpT) / (soft_ ? 0.4 : 0.28), swinging = t >= 0 && t < 1;
-      const goal = swinging ? (fpK !== fpK.toLowerCase() ? -1 : 1) : side;
+      const kind = fpK.toLowerCase(), lob = kind === 'l', soft_ = kind === 's' || lob, over = kind === 'x';
+      const t = (now - fpT) / (over ? 0.55 : soft_ ? 0.42 : 0.3), swinging = t >= 0 && t < 1;
+      const goal = swinging ? (fpK !== kind ? -1 : 1) : side;
       fpSide += (goal - fpSide) * Math.min(1, dt * 14);
-      const s = swinging ? Math.sin(t * Math.PI) : 0, m = soft_ ? 0.55 : 1, u = (fpSide + 1) / 2;
-      const wy = wind ? wind[0] : 0, wx = wind ? wind[1] : 0, back = wind ? (wind[2] === undefined ? 1 : wind[2]) : 0;
-      fp.position.set(-0.3 + (fpRest.x + 0.3) * u - 0.36 * s * m * fpSide + 0.07 * back * fpSide + 0.05 * wx,
-        fpRest.y + 0.1 * s * m + Math.sin(now * 2) * 0.004 - 0.07 * wy, fpRest.z - 0.22 * s * m + 0.07 * back);
-      fp.rotation.set(-0.25 - 0.6 * s * m - 0.45 * wy, 0.95 * s * m * fpSide - 0.4 * back * fpSide, -0.42 * fpSide + 0.5 * s * m * fpSide - 0.3 * wx);
+      // the pull-back eases in while you hold the button, and unwinds through the swing instead of snapping
+      const tb = wind ? (wind[2] === undefined ? 1 : wind[2]) : 0;
+      fpBack += (tb - fpBack) * Math.min(1, dt * (swinging ? 24 : tb > fpBack ? 8 : 12));
+      const [coil, hit] = swinging ? swingCurve(t) : [0, 0];
+      const m = soft_ ? 0.55 : 1, f = hit * m, B = fpBack + coil * 0.25 * (1 - fpPre) * m, u = (fpSide + 1) / 2;
+      const wy = wind ? wind[0] : 0, wx = wind ? wind[1] : 0;
+      // stride sway: the paddle bobs with your steps, lags behind sideways moves and drops a little when you sprint
+      fpMv += ((mv ? mv.v : 0) - fpMv) * Math.min(1, dt * 6);
+      fpRun += ((mv && mv.run ? 1 : 0) - fpRun) * Math.min(1, dt * 5);
+      fpLat += ((mv ? mv.lat : 0) - fpLat) * Math.min(1, dt * 7);
+      const mw = Math.min(1, fpMv / 5) * (1 - Math.min(1, f + B)), st = (mv ? mv.st : 0) * Math.PI;
+      const swx = Math.sin(st) * 0.012 * mw - fpLat * 0.0035, swy = -Math.abs(Math.sin(st)) * 0.02 * mw - 0.035 * fpRun * mw;
+      const breathe = Math.sin(now * 2) * 0.004, idle = (1 - Math.min(1, fpMv)) * (1 - Math.min(1, f + B));
+      fp.position.set(-0.3 + (fpRest.x + 0.3) * u - 0.36 * f * fpSide + 0.12 * B * fpSide + 0.05 * wx + swx + Math.sin(now * 1.3) * 0.003 * idle,
+        fpRest.y + 0.1 * f + (lob ? 0.1 * f : 0) + breathe - 0.07 * wy + swy, fpRest.z - 0.22 * f + 0.1 * B);
+      fp.rotation.set(-0.25 - 0.6 * f - 0.45 * wy - 0.25 * B + 0.14 * fpRun * mw,
+        0.95 * f * fpSide - 0.5 * B * fpSide,
+        -0.42 * fpSide + 0.5 * f * fpSide - 0.3 * wx + Math.sin(st) * 0.03 * mw - fpLat * 0.006);
+      let kp = -0.012 * f, kr = 0.014 * f * fpSide;
       if (over && swinging) {
-        fp.position.set(0.22 - 0.2 * t, 0.04 - 0.55 * t, -0.62 - 0.12 * s);
-        fp.rotation.set(0.5 - 2 * t, 0, -0.2);
+        const k = keyPose(OVERHEAD, t);
+        fp.position.set(k[0], k[1], k[2]); fp.rotation.set(k[3], k[4], k[5]);
+        kp = 0.03 * Math.sin(Math.PI * clampN((t - 0.2) / 0.3, 0, 1)); kr = 0;
       }
+      return { p: kp, r: kr };
     },
     resize() { const w = innerWidth, h = innerHeight; R.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); },
     render() { R.render(scene, cam); },

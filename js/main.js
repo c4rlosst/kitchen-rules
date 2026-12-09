@@ -42,7 +42,7 @@ Net.init().then(r => {
 { const q = new URLSearchParams(location.search).get('room'); if (q) $('code').value = q.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4); }
 
 // ---- modes ----
-const AV = {};
+const AV = PK.AV = {};   // exposed so tests can inspect players
 const clearAvatars = () => { for (const id in AV) { W.scene.remove(AV[id].g); delete AV[id]; } };
 const lock = () => { try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* refused */ } };
 const startDemo = () => { G.reset(); S.online = false; S.host = true; S.demo = true; G.startGame([], false); };
@@ -141,6 +141,8 @@ $('copyCode').onclick = () => {
 S.onPhase = (ph, prev) => {
   if (S.mode !== 'game') return;
   const g = S.g;
+  // the team that just scored celebrates
+  if ((ph === 'point' && g.res === 'point') || ph === 'over') for (const id in AV) if (AV[id].team === (g.mw >= 0 ? g.mw : g.win)) AV[id].cheer = S.now;
   if (ph === 'over') {
     const me = G.myTeam(), hi = Math.max(...g.sc), lo = Math.min(...g.sc);
     setText('endTitle', me < 0 ? `${TN[g.win]} wins!` : g.win === me ? 'You win!' : `${TN[g.win]} takes it`);
@@ -331,7 +333,9 @@ const frame = ts => {
   if (charge && !playing) charge = null;
   const pw = charge ? powerOf(charge) : 0;
   // the paddle stays on the forehand side at rest and only moves when you charge or swing
-  W.updateFP(S.now, S.mode === 'game' && t >= 0, charge ? charge.side : 1, charge ? [0, 0, pw] : null, dt);
+  const kick = W.updateFP(S.now, S.mode === 'game' && t >= 0, charge ? charge.side : 1, charge ? [0, 0, pw] : null, dt,
+    { v: Math.hypot(m.vx, m.vz), st: m.step || 0, lat: m.vx * Math.cos(m.yaw) - m.vz * Math.sin(m.yaw), run: !!m.run });
+  if (kick && S.mode === 'game' && t >= 0) { cam.rotation.x += kick.p; cam.rotation.z += kick.r; }   // a little punch through the camera on a swing
   // smash chance: high ball on its way and close enough
   const close = Math.hypot(b0.p[0] - m.x, b0.p[2] - m.z);
   const smashOn = playing && G.canHit() && b0.p[1] > C.SMASH && close < 2.6;
