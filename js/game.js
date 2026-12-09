@@ -286,6 +286,7 @@ const tryContact = () => {
   const t = G.myTeam(), nb = b.nb, p = b.p.slice(), bh = o.side < 0, wrong = false;
   const kind = PK.kindOf(o, p[1]), sp = PK.spin(PK.autoTop(kind, bh, o.power), 0, t), tg = o.target;
   const v = tg ? PK.shotAt(p, tg.x, tg.z, kind, q, sp, bh, o.power) : PK.shot(p, m.yaw, t, kind, q, false, sp, bh);
+  G.onContact && G.onContact(q, kind, o.power);
   const k0 = m.swK;
   m.swK = bh ? kind.toUpperCase() : kind;
   if (m.swK !== k0) m.sw++;                       // new swing id so friends see the right animation

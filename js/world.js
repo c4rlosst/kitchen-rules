@@ -83,7 +83,7 @@ float pkCapsule(vec3 ro, vec3 rd, vec3 a, vec3 b, float r){
   vec3 ba = b - a, oa = ro - a; float baba = dot(ba, ba), bard = dot(ba, rd), baoa = dot(ba, oa), rdoa = dot(rd, oa);
   float den = baba - bard * bard, s = den > 1e-5 ? clamp((baoa - rdoa * bard) / den, 0.0, 1.0) : 0.5;
   float t = s * bard - rdoa;
-  if (t < 0.0) { t = 0.0; s = clamp(baoa / baba, 0.0, 1.0); }
+  if (t < 0.0) { t = 0.0; s = clamp(baoa / max(baba, 1e-5), 0.0, 1.0); }
   float d = length(oa + t * rd - s * ba), pen = 0.035 + 0.09 * t;
   return smoothstep(r - pen, r + pen, d);
 }
@@ -98,8 +98,9 @@ float pkShadow(vec3 P, vec3 N){
   const own = `
 vec3 pkFresnel(const in vec3 f0, const in float c){ float k = 1.0 - c, k2 = k * k; return f0 + (vec3(1.0) - f0) * (k2 * k2 * k); }
 vec3 pkSpec(const in vec3 L, const in vec3 V, const in vec3 N, const in vec3 f0, const in float rough){
-  vec3 H = normalize(L + V); float nh = saturate(dot(N, H)), vh = saturate(dot(V, H));
-  float al = max(rough * rough, 0.003), n = 2.0 / (al * al) - 2.0;
+  vec3 H = L + V; H *= inversesqrt(max(dot(H, H), 1e-6));
+  float nh = max(dot(N, H), 1e-4), vh = saturate(dot(V, H));
+  float al = max(rough * rough, 0.003), n = max(2.0 / (al * al) - 2.0, 0.5);   // pow(0.0, 0.0) is NaN on the GPU, so never let either reach zero
   return pkFresnel(f0, vh) * ((n + 8.0) * 0.125 * RECIPROCAL_PI * pow(nh, n));
 }
 void RE_Direct_Physical( const in IncidentLight directLight, const in GeometricContext geometry, const in PhysicalMaterial material, inout ReflectedLight reflectedLight ) {
@@ -684,9 +685,9 @@ PK.buildWorld = canvas => {
     face: [std(0xffffff, { map: faceTex, roughness: 0.75 }), std(0x0e141c, { roughness: 0.6 })],
     grip: std(0xffffff, { map: gripTex, roughness: 0.9 }), collar: std(0x0b0d10, { roughness: 0.3, metalness: 0.2 }),
   };
-  const paddle = () => {
+  const paddle = edge => {
     const g = new THREE.Group();
-    g.add(slab(outline(0), 0.015, PM.edge), slab(outline(0.006), 0.0166, PM.face));
+    g.add(slab(outline(0), 0.015, edge || PM.edge), slab(outline(0.006), 0.0166, PM.face));
     const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.0165, 0.0165, 0.135, 8), PM.grip); grip.position.y = 0.075;
     const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.019, 0.014, 8), PM.grip); cap.position.y = 0.007;
     const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.0175, 0.022, 10), PM.collar); collar.position.y = 0.148;
@@ -696,7 +697,8 @@ PK.buildWorld = canvas => {
   };
 
   // ---- first person: paddle, hand, forearm, team wristband ----
-  const fp = new THREE.Group(); cam.add(fp); fp.add(paddle());
+  const fpEdge = std(0x1e6fe6, { roughness: 0.3, metalness: 0.1 });
+  const fp = new THREE.Group(); cam.add(fp); fp.add(paddle(fpEdge));
   const fpSkin = std(0xe2aa80, { roughness: 0.65 });
   // fingers curl round the grip, palm and thumb sit behind it
   for (let i = 0; i < 4; i++) {
@@ -898,6 +900,7 @@ PK.buildWorld = canvas => {
     R, scene, cam, avatar, animAvatar, updateBall, update,
     burst(p, big) { emit(sparks, p, big ? 28 : 12, { life: big ? 0.5 : 0.32, sp: big ? 6 : 3.4, up: [-1, 3], size: big ? 0.1 : 0.05, grow: 0.3, g: 6, color: big ? 0xff8a3c : 0xfff6c0 }); },
     puff(p) { emit(dust, [p[0], 0.04, p[2]], 6, { life: 0.6, sp: 0.7, up: [0.2, 0.6], size: 0.1, grow: 2.4, g: 0.4, color: 0xe7eef6 }); },
+    setPaddle(c) { fpEdge.color.copy(lin(c)); },
     setTeam(t) { bandM.color.copy(lin(TEAM[t] || TEAM[0])); aimM.color.copy(lin(TEAM[t] || TEAM[0])).lerp(new THREE.Color(1, 1, 1), 0.35); },
     setAim(pt, locked, now) {
       aim.visible = !!pt; if (!pt) return;

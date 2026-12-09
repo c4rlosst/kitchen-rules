@@ -47,7 +47,13 @@ label.f input{margin-top:6px;color:var(--ink)}
 .lv{display:flex;flex-direction:column;align-items:flex-start;gap:2px;height:auto;min-height:74px;padding:10px 14px;text-align:left}
 .lv b{font-weight:600}.lv span{color:var(--mut);font-size:13px}.lv em{font-style:normal;color:var(--ball);font-size:14px}
 .lv:disabled em{color:var(--mut)}
-#storyList{max-height:58vh;overflow:auto;padding-right:4px}
+#storyList{max-height:46vh;overflow:auto;padding-right:4px}
+.pdl{border-width:2px;font-size:13px;min-height:38px;padding:0 12px;flex:0 1 auto}.pdl.on{background:rgba(255,255,255,.22)}
+#rally{position:absolute;top:74px;left:50%;transform:translateX(-50%);padding:3px 14px;border-radius:999px;background:var(--glass);border:1px solid var(--line);font-weight:600;font-size:14px}
+#pop{position:absolute;top:38%;left:50%;transform:translate(-50%,0);font:400 clamp(26px,3.6vw,40px)/1 'Lilita One',sans-serif;opacity:0;pointer-events:none;text-shadow:0 3px 0 rgba(0,0,0,.4)}
+#pop.on{animation:pop .75s ease-out forwards}
+#pop.hot{color:#e3f23a}#pop.ok{color:#fff}#pop.weak{color:#ffb3a0;font-size:22px}
+@keyframes pop{0%{opacity:0;transform:translate(-50%,10px) scale(.7)}18%{opacity:1;transform:translate(-50%,0) scale(1.12)}70%{opacity:1;transform:translate(-50%,-14px) scale(1)}100%{opacity:0;transform:translate(-50%,-30px) scale(1)}}
 #levelTag{position:fixed;left:50%;bottom:64px;transform:translateX(-50%);padding:4px 14px;border-radius:999px;background:var(--glass);border:1px solid var(--line);font-size:13px;color:var(--mut);pointer-events:none;z-index:5}
 .note{color:var(--mut);font-size:14px;margin:10px 0 0;min-height:42px}
 .how{background:rgba(31,95,174,.35);border:1px solid var(--line);border-radius:16px;padding:4px 20px 18px}
@@ -123,6 +129,8 @@ kbd{font:600 13px Rubik,sans-serif;background:rgba(255,255,255,.12);border:1px s
   </div>
   <div id="banner"><div id="bigMsg"></div><div id="smallMsg"></div></div>
   <div id="cross"></div>
+  <div id="rally" hidden></div>
+  <div id="pop"></div>
   <div id="spin" hidden></div>
   <div id="charge" hidden><div id="chargeBar"><div id="chargeFill"></div></div><div id="chargeTxt"></div></div>
   <div id="tag" hidden>In the kitchen: no volleys</div>
@@ -217,8 +225,20 @@ kbd{font:600 13px Rubik,sans-serif;background:rgba(255,255,255,.12);border:1px s
 <div id="story" class="ovl" hidden>
   <div class="card">
     <header><div><h1>Story mode</h1><p>Your DUPR: <strong id="storyDupr">2.0</strong>. Win each level to unlock the next one; bigger wins earn more stars.</p></div></header>
+    <h3 style="margin:14px 0 6px;font-size:16px">Paddle</h3>
+    <div id="paddleRow" class="row"></div>
     <div id="storyList"></div>
     <div class="row" style="margin-top:16px"><button id="storyBack">Back</button><button id="storyReset">Reset progress</button></div>
+  </div>
+</div>
+
+<div id="intro" class="ovl" hidden>
+  <div class="card narrow">
+    <p id="introTier" style="color:var(--ball);margin:0;font-weight:600"></p>
+    <h2 id="introTitle" style="font-size:34px;margin:2px 0 6px"></h2>
+    <p id="introVs" style="margin:0 0 14px"></p>
+    <p id="introTip" style="color:var(--mut);margin:0 0 20px;text-align:left;background:rgba(255,255,255,.06);border-radius:12px;padding:12px 14px"></p>
+    <div class="row"><button id="introGo" class="big">Serve it up</button><button id="introBack">Back</button></div>
   </div>
 </div>
 
@@ -234,12 +254,12 @@ kbd{font:600 13px Rubik,sans-serif;background:rgba(255,255,255,.12);border:1px s
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="js/physics.js?v=20261209j"></script>
-<script src="js/world.js?v=20261209j"></script>
-<script src="js/bot.js?v=20261209j"></script>
-<script src="js/story.js?v=20261209j"></script>
-<script src="js/net.js?v=20261209j"></script>
-<script src="js/game.js?v=20261209j"></script>
-<script src="js/main.js?v=20261209j"></script>
+<script src="js/physics.js?v=20261209k"></script>
+<script src="js/world.js?v=20261209k"></script>
+<script src="js/bot.js?v=20261209k"></script>
+<script src="js/story.js?v=20261209k"></script>
+<script src="js/net.js?v=20261209k"></script>
+<script src="js/game.js?v=20261209k"></script>
+<script src="js/main.js?v=20261209k"></script>
 </body>
 </html>

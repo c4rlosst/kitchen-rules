@@ -36,6 +36,29 @@ PK.LEVELS = [
   L(4, 'Pro Tour Quarterfinal', 6.6, true, ['Mateo Vega', 'Luca Vega'], 'Rio', 0.95),
   L(4, 'Championship Final', 7.0, false, ['Ace Navarro'], 'Tour Hopeful', 1.0),
 ];
+const TIPS = [
+  'Look where you want the ball to land, then tap left click to dink. Let the serve bounce first.',
+  'Hold left click and let go for a drive. The longer you hold, the harder it goes.',
+  'Right click is an instant full-power hit. Use it when the ball is high or you are short on time.',
+  'Stay behind the kitchen line while the ball is low. Volleys inside it are faults.',
+  'Look up at the sky and hit to lob over a player crowding the net.',
+  'Mix it up: dinks pull them forward, drives get past them.',
+  'Aim for the corners. Rated players cover the middle with ease.',
+  'Doubles: your partner covers their half. Do not chase everything.',
+  'Stay patient. At 5.0 the steady player beats the flashy one.',
+  'Smash high balls with right click and never give the free point back.',
+  'Bracket play: every unforced error counts double.',
+  'Return deep, then move up and take the net.',
+  'Pros wait for your mistakes. Keep your errors low.',
+  'Fast hands at the kitchen? Speed-up with a right click before they do.',
+  'Last match. Everything you have got.',
+];
+PK.LEVELS.forEach((lv, i) => { lv.tip = TIPS[i]; });
+// cosmetic rewards: clear every level of a tier to unlock its paddle edge colour
+PK.PADDLES = [
+  { name: 'Classic Blue', color: 0x1e6fe6, tier: -1 }, { name: 'Sunset Orange', color: 0xff7a2f, tier: 0 }, { name: 'Club Green', color: 0x22b573, tier: 1 },
+  { name: 'Rated Violet', color: 0x8b6cff, tier: 2 }, { name: 'Trophy Red', color: 0xe5334a, tier: 3 }, { name: 'Pro Gold', color: 0xf2c230, tier: 4 },
+];
 const KEY = 'kr-story';
 let data = { done: {} };
 try { const j = JSON.parse(localStorage.getItem(KEY) || 'null'); if (j && typeof j.done === 'object') data = j; } catch (e) { /* storage off */ }
@@ -46,5 +69,8 @@ PK.Story = {
   clear(i, st) { data.done[i] = Math.max(data.done[i] | 0, st); save(); },
   dupr() { let r = 2.0; PK.LEVELS.forEach((lv, i) => { if (data.done[i]) r = Math.max(r, lv.rating); }); return r; },
   reset() { data = { done: {} }; save(); },
+  paddleOpen: i => { const t = PK.PADDLES[i].tier; return t < 0 || PK.LEVELS.every((lv, k) => lv.tier !== t || data.done[k]); },
+  paddle() { let i = 0; try { i = +localStorage.getItem('kr-paddle') || 0; } catch (e) { /* storage off */ } return PK.Story.paddleOpen(i) ? i : 0; },
+  setPaddle(i) { try { localStorage.setItem('kr-paddle', String(i)); } catch (e) { /* storage off */ } },
 };
 })();

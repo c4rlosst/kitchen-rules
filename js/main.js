@@ -13,6 +13,13 @@ S.sens = 1;
 // hit sparks and bounce dust ride along with the sound cues
 const sfx0 = G.sfx;
 let shake = 0;
+// shot feedback: how cleanly you met the ball, a kick through the camera on big hits
+G.onContact = (q, kind, power) => {
+  const e = $('pop'); if (!e || S.mode !== 'game') return;
+  const smash = kind === 'x', txt = smash ? 'SMASH!' : q >= 0.88 ? 'PERFECT' : q >= 0.62 ? 'Good' : 'Scraped it';
+  e.textContent = txt; e.className = ''; void e.offsetWidth; e.className = 'on ' + (smash || q >= 0.88 ? 'hot' : q >= 0.62 ? 'ok' : 'weak');
+  S.shake = smash ? 1 : q >= 0.88 ? 0.55 : power > 0.85 ? 0.3 : 0;
+};
 G.onShot = (k, wrong) => {
   W.swingFP(k, S.now);
   const name = wrong ? 'Wrong side!' : ({ x: 'SMASH!', l: 'Lob' })[k.toLowerCase()];
@@ -79,8 +86,27 @@ const startStory = i => {
   S.story = lv; S.storyIdx = i; S.online = false; S.host = true; S.dbl = lv.dbl;
   G.startGame([S.pid], lv.dbl); enterGame(); lock();
 };
+const showIntro = i => {
+  const lv = PK.LEVELS[i]; S.introIdx = i;
+  setText('introTier', PK.TIERS[lv.tier].name); setText('introTitle', `${i + 1}. ${lv.name}`);
+  setText('introVs', `${lv.dbl ? 'Doubles' : 'Singles'} vs ${lv.names.join(' & ')} · DUPR ${lv.rating.toFixed(1)}`); setText('introTip', 'Coach: ' + lv.tip);
+  show('story', false); show('menu', false); show('intro', true);
+};
+$('introGo').onclick = () => { show('intro', false); startStory(S.introIdx); };
+$('introBack').onclick = () => { show('intro', false); renderStory(); show('story', true); };
+const applyPaddle = () => W.setPaddle(PK.PADDLES[PK.Story.paddle()].color);
+applyPaddle();
+const renderPaddles = () => {
+  const row = $('paddleRow'); row.textContent = '';
+  PK.PADDLES.forEach((pd, i) => {
+    const ok = PK.Story.paddleOpen(i), b = document.createElement('button'); b.type = 'button'; b.disabled = !ok;
+    b.className = 'pdl' + (PK.Story.paddle() === i ? ' on' : ''); b.style.borderColor = '#' + pd.color.toString(16).padStart(6, '0');
+    b.textContent = ok ? pd.name : `${pd.name}: clear ${PK.TIERS[pd.tier].name}`;
+    b.onclick = () => { PK.Story.setPaddle(i); applyPaddle(); renderPaddles(); }; row.append(b);
+  });
+};
 const renderStory = () => {
-  const box = $('storyList'); box.textContent = '';
+  const box = $('storyList'); box.textContent = ''; renderPaddles();
   setText('storyDupr', PK.Story.dupr().toFixed(1));
   PK.TIERS.forEach((tier, ti) => {
     const sec = document.createElement('section'), h = document.createElement('h3'), p = document.createElement('p'), row = document.createElement('div');
@@ -92,7 +118,7 @@ const renderStory = () => {
       a.textContent = `${i + 1}. ${lv.name}`;
       c.textContent = `${lv.dbl ? 'Doubles' : 'Singles'} vs ${lv.names.join(' & ')} · DUPR ${lv.rating.toFixed(1)}`;
       s.textContent = !ok ? 'Locked: clear the level before' : st ? '★'.repeat(st) + '☆'.repeat(3 - st) : 'New';
-      b.append(a, c, s); b.onclick = () => startStory(i); row.append(b);
+      b.append(a, c, s); b.onclick = () => showIntro(i); row.append(b);
     });
     sec.append(row); box.append(sec);
   });
@@ -100,9 +126,10 @@ const renderStory = () => {
 const storyOver = g => {
   const lv = S.story, i = S.storyIdx, won = g.win === 0, margin = Math.abs(g.sc[0] - g.sc[1]);
   if (won) {
-    const stars = margin >= 8 ? 3 : margin >= 5 ? 2 : 1; PK.Story.clear(i, stars);
+    const before = PK.PADDLES.map((p, k) => PK.Story.paddleOpen(k)), stars = margin >= 8 ? 3 : margin >= 5 ? 2 : 1; PK.Story.clear(i, stars);
+    const fresh = PK.PADDLES.find((p, k) => !before[k] && PK.Story.paddleOpen(k));
     setText('endTitle', i + 1 === PK.LEVELS.length ? 'You made it to the top!' : 'Level cleared!');
-    setText('endSub', `${lv.name} · ${g.sc[0]}–${g.sc[1]} · ${'★'.repeat(stars)}${'☆'.repeat(3 - stars)} · Your DUPR: ${PK.Story.dupr().toFixed(1)}`);
+    setText('endSub', `${lv.name} · ${g.sc[0]}–${g.sc[1]} · ${'★'.repeat(stars)}${'☆'.repeat(3 - stars)} · Your DUPR: ${PK.Story.dupr().toFixed(1)}${fresh ? ` · New paddle: ${fresh.name}!` : ''}`);
   } else { setText('endTitle', 'Not this time'); setText('endSub', `${g.sc[0]}–${g.sc[1]} against ${lv.names.join(' & ')}. Rally again and go for it.`); }
   $('endTitle').style.color = won ? '#e3f23a' : '#ff6b4a';
   show('storyNext', won && i + 1 < PK.LEVELS.length); show('storyMap', true); setText('again', 'Retry level');
@@ -110,7 +137,7 @@ const storyOver = g => {
 $('storyBtn').onclick = () => { renderStory(); show('menu', false); show('story', true); };
 $('storyBack').onclick = () => { show('story', false); show('menu', true); };
 $('storyReset').onclick = () => { if (confirm('Reset your story progress?')) { PK.Story.reset(); renderStory(); } };
-$('storyNext').onclick = () => startStory(S.storyIdx + 1);
+$('storyNext').onclick = () => { show('endCard', false); showIntro(S.storyIdx + 1); };
 $('storyMap').onclick = () => { toMenu(); renderStory(); show('menu', false); show('story', true); };
 
 const LET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -327,6 +354,7 @@ const hud = () => {
   const res = g.res === 'point' ? `Point ${TN[g.mw]}` : g.res === 'second' ? 'Second server' : g.res === 'side' ? `Side out: ${TN[g.srv]} to serve` : '';
   setText('bigMsg', big); setText('smallMsg', big ? (g.ph === 'over' ? `${g.sc[0]}–${g.sc[1]}` : `${res} · ${PK.scoreCall(g)}`) : '');
   setText('call', g.ph === 'lobby' ? 'first to 11' : PK.scoreCall(g));
+  { const hc = g.hc | 0; show('rally', g.ph === 'rally' && hc >= 3); setText('rally', `Rally ${hc}`); }
   $('banner').classList.toggle('on', !!big); $('banner').style.setProperty('--tc', PK.TEAMCSS[g.mw] || '#fff');
   let h;
   if (t < 0) h = 'Watching this match. You’ll get a spot in the next one.';
@@ -382,7 +410,8 @@ const frame = ts => {
   // the paddle stays on the forehand side at rest and only moves when you charge or swing
   const kick = W.updateFP(S.now, S.mode === 'game' && t >= 0, charge ? charge.side : 1, charge ? [0, 0, pw] : null, dt,
     { v: Math.hypot(m.vx, m.vz), st: m.step || 0, lat: m.vx * Math.cos(m.yaw) - m.vz * Math.sin(m.yaw), run: !!m.run });
-  if (kick && S.mode === 'game' && t >= 0) { cam.rotation.x += kick.p; cam.rotation.z += kick.r; }   // a little punch through the camera on a swing
+  if (kick && S.mode === 'game' && t >= 0) { cam.rotation.x += kick.p; cam.rotation.z += kick.r; }
+  if (S.shake > 0) { cam.rotation.x += (Math.random() - 0.5) * S.shake * 0.035; cam.rotation.z += (Math.random() - 0.5) * S.shake * 0.05; S.shake = Math.max(0, S.shake - dt * 2.6); }   // a little punch through the camera on a swing
   // smash chance: high ball on its way and close enough
   const close = Math.hypot(b0.p[0] - m.x, b0.p[2] - m.z);
   const smashOn = playing && G.canHit() && b0.p[1] > C.SMASH && close < 2.6;
