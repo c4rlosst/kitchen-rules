@@ -730,7 +730,65 @@ PK.buildWorld = canvas => {
   };
   // ---- an imported one-piece model (assets/player.glb): a skeleton is built for it and the weights are painted by position ----
   // joint positions are in the model's own units with the feet on y = 0, then everything is scaled to a 1.75 m player
-  const CHAR = { S: 1.75, shX: 0.17, shY: 0.72, droop: 0.21, hipX: 0.06, hipY: 0.42, armRamp: [0.15, 0.23], armMinY: 0.5, legRamp: 0.12, hand: -0.3, band: -0.22 };
+  const CHAR = { S: 1.75, shX: 0.17, shY: 0.72, droop: 0.21, hipX: 0.06, hipY: 0.42, armRamp: [0.15, 0.23], armMinY: 0.5, legRamp: 0.12, hand: -0.277, band: -0.22, wrist: 0.4, fist: [0.72, 1.25, 1.2] };
+  // the texture atlas has almost no face in it, so the face is painted fresh: the triangles of the real head that face forward are copied
+  // into a thin decal mesh (so it follows the head's curve), mapped flat, and a smiling face is drawn on it in the skin tone sampled from the model
+  const faceDecal = (geo, img, top, upper) => {
+    const P = geo.attributes.position, N = geo.attributes.normal, UV = geo.attributes.uv, I = geo.index;
+    const y0 = top - 0.30, y1 = top - 0.05, hw = 0.10, ok = i => Math.abs(P.getX(i)) < hw && P.getY(i) > y0 && P.getY(i) < y1 && N.getZ(i) < -0.2;
+    // skin tone: average the atlas around the cheeks
+    const cv = document.createElement('canvas'); cv.width = img.width; cv.height = img.height; const cx = cv.getContext('2d'); cx.drawImage(img, 0, 0);
+    let r = 0, gr = 0, b = 0, c = 0;
+    for (let i = 0; i < P.count; i++) {
+      const ax = Math.abs(P.getX(i)), y = P.getY(i);
+      if (ok(i) && ax > 0.04 && ax < 0.075 && y < top - 0.16 && y > top - 0.21) { const d = cx.getImageData(Math.min(img.width - 1, UV.getX(i) * img.width | 0), Math.min(img.height - 1, UV.getY(i) * img.height | 0), 1, 1).data; r += d[0]; gr += d[1]; b += d[2]; c++; }
+    }
+    const skin = c ? [Math.min(255, r / c * 1.05), gr / c * 0.97, b / c * 0.9] : [214, 166, 138];
+    const css = (k, a) => `rgba(${Math.max(0, skin[0] * k) | 0},${Math.max(0, skin[1] * k) | 0},${Math.max(0, skin[2] * k) | 0},${a})`;
+    const W = 512, cn = document.createElement('canvas'); cn.width = cn.height = W; const g = cn.getContext('2d');
+    const X = m => (m + hw) / (2 * hw) * W, Y = m => (1 - (m - y0) / (y1 - y0)) * W, SX = W / (2 * hw), SY = W / (y1 - y0);
+    const ell = (mx, my, rx, ry, fill, rot) => { g.beginPath(); g.ellipse(X(mx), Y(my), rx * SX, ry * SY, rot || 0, 0, Math.PI * 2); g.fillStyle = fill; g.fill(); };
+    const soft = (mx, my, rx, ry, col, a) => { g.save(); g.translate(X(mx), Y(my)); g.scale(rx * SX, ry * SY); const gd = g.createRadialGradient(0, 0, 0, 0, 0, 1); gd.addColorStop(0, col.replace('A', a)); gd.addColorStop(1, col.replace('A', 0)); g.fillStyle = gd; g.beginPath(); g.arc(0, 0, 1, 0, Math.PI * 2); g.fill(); g.restore(); };
+    // flat skin base with a soft edge, then gentle shading
+    const ey = top - 0.135, my = top - 0.225;
+    { g.save(); g.translate(X(0), Y(top - 0.165)); g.scale(0.088 * SX, 0.125 * SY); const gd = g.createRadialGradient(0, 0, 0, 0, 0, 1); gd.addColorStop(0, css(1.04, 1)); gd.addColorStop(0.72, css(1.0, 1)); gd.addColorStop(1, css(1, 0)); g.fillStyle = gd; g.beginPath(); g.arc(0, 0, 1, 0, Math.PI * 2); g.fill(); g.restore(); }
+    soft(-0.058, top - 0.2, 0.03, 0.05, 'rgba(120,60,40,A)', 0.16); soft(0.058, top - 0.2, 0.03, 0.05, 'rgba(120,60,40,A)', 0.16);   // warm cheeks
+    soft(0, ey - 0.002, 0.07, 0.016, 'rgba(90,50,40,A)', 0.2);                                                                      // eye-socket shade
+    // nose
+    soft(-0.016, top - 0.165, 0.009, 0.026, 'rgba(90,50,40,A)', 0.28); soft(0.016, top - 0.165, 0.009, 0.026, 'rgba(90,50,40,A)', 0.28);
+    soft(0, top - 0.178, 0.011, 0.016, 'rgba(255,235,220,A)', 0.3);
+    ell(-0.0095, top - 0.19, 0.0045, 0.0028, 'rgba(60,30,25,.7)'); ell(0.0095, top - 0.19, 0.0045, 0.0028, 'rgba(60,30,25,.7)');
+    // eyes and brows
+    for (const sd of [-1, 1]) {
+      const ex = sd * 0.036;
+      ell(ex, ey, 0.0175, 0.0092, '#f3efe9'); ell(ex, ey, 0.0175, 0.0092, 'rgba(120,90,80,.15)');
+      ell(ex + sd * 0.0008, ey - 0.0005, 0.0083, 0.0083, '#6a5a44'); ell(ex + sd * 0.0008, ey - 0.0005, 0.0083, 0.0083, 'rgba(20,14,10,.25)');
+      ell(ex + sd * 0.0008, ey - 0.0005, 0.0041, 0.0041, '#0d0b0a'); ell(ex - 0.003, ey + 0.003, 0.0018, 0.0018, 'rgba(255,255,255,.9)');
+      g.lineCap = 'round'; g.strokeStyle = '#2d2019'; g.lineWidth = 0.0038 * SY;                                       // upper lid / lashes
+      g.beginPath(); g.moveTo(X(ex - 0.0185), Y(ey - 0.0005)); g.quadraticCurveTo(X(ex), Y(ey + 0.0135), X(ex + 0.0185), Y(ey - 0.0005)); g.stroke();
+      g.strokeStyle = css(0.7, 0.55); g.lineWidth = 0.002 * SY; g.beginPath(); g.moveTo(X(ex - 0.016), Y(ey + 0.0135)); g.quadraticCurveTo(X(ex), Y(ey + 0.0185), X(ex + 0.016), Y(ey + 0.0135)); g.stroke();   // lid crease
+      g.strokeStyle = css(0.78, 0.6); g.lineWidth = 0.0016 * SY; g.beginPath(); g.moveTo(X(ex - 0.014), Y(ey - 0.0105)); g.quadraticCurveTo(X(ex), Y(ey - 0.0125), X(ex + 0.014), Y(ey - 0.0105)); g.stroke();   // lower lid
+      g.strokeStyle = '#3b2a1f'; g.lineWidth = 0.0058 * SY;                                                           // brow
+      g.beginPath(); g.moveTo(X(sd * 0.014), Y(ey + 0.0235)); g.quadraticCurveTo(X(sd * 0.038), Y(ey + 0.0335), X(sd * 0.0585), Y(ey + 0.0225)); g.stroke();
+    }
+    // smile: lips, teeth, corners
+    const mw = 0.03;
+    g.beginPath(); g.moveTo(X(-mw), Y(my + 0.003)); g.quadraticCurveTo(X(0), Y(my - 0.014), X(mw), Y(my + 0.003)); g.quadraticCurveTo(X(0), Y(my + 0.0045), X(-mw), Y(my + 0.003)); g.fillStyle = '#f2eeea'; g.fill();   // teeth
+    g.beginPath(); g.moveTo(X(-mw), Y(my + 0.003)); g.quadraticCurveTo(X(0), Y(my - 0.015), X(mw), Y(my + 0.003)); g.strokeStyle = '#7c3d3a'; g.lineWidth = 0.0035 * SY; g.stroke();
+    g.beginPath(); g.moveTo(X(-mw + 0.003), Y(my + 0.0045)); g.quadraticCurveTo(X(0), Y(my + 0.0125), X(mw - 0.003), Y(my + 0.0045)); g.strokeStyle = 'rgba(170,85,80,.85)'; g.lineWidth = 0.0045 * SY; g.stroke();
+    g.strokeStyle = css(0.66, 0.55); g.lineWidth = 0.0022 * SY;
+    for (const sd of [-1, 1]) { g.beginPath(); g.moveTo(X(sd * (mw + 0.003)), Y(my + 0.0045)); g.quadraticCurveTo(X(sd * (mw + 0.012)), Y(my - 0.0005), X(sd * (mw + 0.008)), Y(my - 0.012)); g.stroke(); }   // smile lines
+    soft(0, my - 0.018, 0.012, 0.007, 'rgba(90,50,40,A)', 0.14);                                                                       // chin shade
+    // the decal mesh: copy the forward-facing head triangles
+    const map = new Map(), pos = [], nor = [], uv = [], idx = [];
+    const take = i => { let k = map.get(i); if (k === undefined) { k = pos.length / 3; map.set(i, k); const nx = N.getX(i), ny = N.getY(i), nz = N.getZ(i); pos.push(P.getX(i) + nx * 0.0025, P.getY(i) + ny * 0.0025, P.getZ(i) + nz * 0.0025); nor.push(nx, ny, nz); uv.push((P.getX(i) + hw) / (2 * hw), (P.getY(i) - y0) / (y1 - y0)); } return k; };
+    const tris = I ? I.count / 3 : P.count / 3;
+    for (let t = 0; t < tris; t++) { const a = I ? I.getX(t * 3) : t * 3, b2 = I ? I.getX(t * 3 + 1) : t * 3 + 1, c2 = I ? I.getX(t * 3 + 2) : t * 3 + 2; if (ok(a) && ok(b2) && ok(c2)) idx.push(take(a), take(b2), take(c2)); }
+    const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); dg.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); dg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); dg.setIndex(idx);
+    const tex = new THREE.CanvasTexture(cn); tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 8;
+    const m = new THREE.Mesh(dg, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    m.frustumCulled = false; upper.add(m); return m;
+  };
   const monster = (g, upper, team) => {
     const C = CHAR, S = C.S, src = PK.CHAR[0], geo = src.geo.clone();
     geo.rotateY(Math.PI); geo.computeBoundingBox(); geo.translate(0, -geo.boundingBox.min.y, 0); geo.scale(S, S, S);
@@ -739,30 +797,32 @@ PK.buildWorld = canvas => {
     const mk = (x, y) => { const o = new THREE.Group(); o.position.set(x, y, 0); return o; };
     const armL = mk(-shX, shY), armR = mk(shX, shY), legL = mk(-hipX, hipY), legR = mk(hipX, hipY);
     upper.add(armL, armR); g.add(legL, legR);
-    const bAL = new THREE.Bone(), bAR = new THREE.Bone(), bLL = new THREE.Bone(), bLR = new THREE.Bone();
+    const bAL = new THREE.Bone(), bAR = new THREE.Bone(), bLL = new THREE.Bone(), bLR = new THREE.Bone(), bHL = new THREE.Bone(), bHR = new THREE.Bone();
     armL.add(bAL); armR.add(bAR); legL.add(bLL); legR.add(bLR);
+    const wr = (C.wrist - C.shX) * S;                           // wrist, measured along the T-pose arm
+    const dy = -wr * Math.tan(C.droop); bHL.position.set(-wr, dy, 0); bHR.position.set(wr, dy, 0); bAL.add(bHL); bAR.add(bHR);
     // bones: 0 torso, 1 left arm, 2 right arm, 3 left leg, 4 right leg. Arms and legs blend into the torso; the two legs blend into each other at the crotch
     const P = geo.attributes.position, n = P.count, si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
     const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
     for (let i = 0; i < n; i++) {
       const x = P.getX(i), y = P.getY(i); let wa = 0, wl = 0;
       if (y > C.armMinY * S) wa = sm(C.armRamp[0] * S, C.armRamp[1] * S, Math.abs(x)); else wl = sm(hipY, hipY - C.legRamp * S, y);
-      const t = 1 - wa - wl;
+      const t = 1 - wa - wl, wh = wa > 0 ? sm((C.wrist - 0.03) * S, (C.wrist + 0.03) * S, Math.abs(x)) : 0;
       si[i * 4] = 0; sw[i * 4] = t;
-      if (wa > 0) { si[i * 4 + 1] = x < 0 ? 1 : 2; sw[i * 4 + 1] = wa; }
+      if (wa > 0) { si[i * 4 + 1] = x < 0 ? 1 : 2; sw[i * 4 + 1] = wa * (1 - wh); si[i * 4 + 2] = x < 0 ? 5 : 6; sw[i * 4 + 2] = wa * wh; }
       else { const r = sm(-0.05, 0.05, x); si[i * 4 + 1] = 3; sw[i * 4 + 1] = wl * (1 - r); si[i * 4 + 2] = 4; sw[i * 4 + 2] = wl * r; }
     }
     geo.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
     const mat = new THREE.MeshStandardMaterial({ map: src.map, roughness: 0.62, metalness: 0, skinning: true });
     const mesh = new THREE.SkinnedMesh(geo, mat); mesh.frustumCulled = false; g.add(mesh);
+    faceDecal(geo, src.map.image, top, upper);
     g.updateMatrixWorld(true);
-    mesh.bind(new THREE.Skeleton([upper, bAL, bAR, bLL, bLR]), mesh.matrixWorld);
+    mesh.bind(new THREE.Skeleton([upper, bAL, bAR, bLL, bLR, bHL, bHR]), mesh.matrixWorld);
     const hang = Math.PI / 2 - C.droop; bAL.rotation.z = hang; bAR.rotation.z = -hang;      // arms swing down from the T-pose
-    const band = std(TEAM[team], { roughness: 0.7 });
-    [armL, armR].forEach(a => { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.07, 14), band); b.position.y = C.band * S; a.add(b); });
+    bHL.scale.set(...C.fist); bHR.scale.set(...C.fist);        // the open T-pose hand becomes a fist round the grip
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.5, 32), new THREE.MeshBasicMaterial({ color: TEAM[team], transparent: true, opacity: 0.85, depthWrite: false }));
     ring.rotation.x = -Math.PI / 2; ring.position.y = 0.03; g.add(ring);
-    return { armL, armR, legL, legR, dm: { waist: hipY, leg: hipY, hand: C.hand * S, tag: top + 0.3, padS: 1, cap: [hipY, top - 0.1] } };
+    return { armL, armR, legL, legR, dm: { waist: hipY, leg: hipY, hand: C.hand * S, handZ: 0.074, tag: top + 0.3, padS: 1, cap: [hipY, top - 0.1] } };
   };
   const avatar = (team, name, id) => {
     const h = hash(id || name), g = new THREE.Group(), upper = new THREE.Group(); g.add(upper);
@@ -796,7 +856,7 @@ PK.buildWorld = canvas => {
     M(new THREE.SphereGeometry(0.048, 12, 10), skin, 0, -0.53, 0, armL); M(new THREE.SphereGeometry(0.048, 12, 10), skin, 0, -0.53, 0, armR);
     }
     upper.rotation.order = 'YXZ';
-    const pad = paddle(); pad.position.set(0, dm.hand, 0); pad.rotation.x = -1.4; pad.scale.setScalar(dm.padS); armR.add(pad);
+    const pad = paddle(); pad.position.set(0, dm.hand, dm.handZ || 0); pad.rotation.x = -1.4; pad.scale.setScalar(dm.padS); armR.add(pad);
     const blob = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0x000000, map: soft, transparent: true, opacity: 0.32, depthWrite: false }));
     blob.rotation.x = -Math.PI / 2; blob.position.y = 0.025; g.add(blob);
     const tag = label(name, team); tag.position.y = dm.tag; g.add(tag);
