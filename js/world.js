@@ -728,11 +728,44 @@ PK.buildWorld = canvas => {
     const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding;
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthWrite: false, fog: false })); s.scale.set(1.1, 0.25, 1); return s;
   };
+  // ---- an imported one-piece model (assets/player.glb): a skeleton is built for it and the weights are painted by position ----
+  const monster = (g, upper, team) => {
+    const S = 2.6, src = PK.CHAR[0], geo = src.geo.clone();
+    geo.rotateY(Math.PI); geo.computeBoundingBox(); geo.translate(0, -geo.boundingBox.min.y, 0); geo.scale(S, S, S);
+    geo.computeBoundingBox(); const top = geo.boundingBox.max.y;
+    const hipY = 0.6, shY = 1.02, shX = 0.44, hipX = 0.15;
+    const mk = (x, y) => { const o = new THREE.Group(); o.position.set(x, y, 0); return o; };
+    const armL = mk(-shX, shY), armR = mk(shX, shY), legL = mk(-hipX, hipY), legR = mk(hipX, hipY);
+    upper.add(armL, armR); g.add(legL, legR);
+    const bone = () => new THREE.Bone(), bAL = bone(), bAR = bone(), bLL = bone(), bLR = bone();
+    armL.add(bAL); armR.add(bAR); legL.add(bLL); legR.add(bLR);
+    // weights: 0 torso, 1 left arm, 2 right arm, 3 left leg, 4 right leg
+    const P = geo.attributes.position, n = P.count, si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+    const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    for (let i = 0; i < n; i++) {
+      const x = P.getX(i), y = P.getY(i); let wa = 0, wl = 0, ai = x < 0 ? 1 : 2, li = x < 0 ? 3 : 4;
+      if (y > 0.75) wa = sm(0.3, 0.5, Math.abs(x)); else wl = sm(hipY, hipY - 0.16, y);
+      si[i * 4] = 0; si[i * 4 + 1] = wa > 0 ? ai : li; sw[i * 4] = 1 - wa - wl; sw[i * 4 + 1] = wa + wl;
+    }
+    geo.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+    const mat = new THREE.MeshStandardMaterial({ map: src.map, roughness: 0.55, metalness: 0, skinning: true });
+    const mesh = new THREE.SkinnedMesh(geo, mat); mesh.frustumCulled = false; g.add(mesh);
+    g.updateMatrixWorld(true);
+    mesh.bind(new THREE.Skeleton([upper, bAL, bAR, bLL, bLR]), mesh.matrixWorld);
+    bAL.rotation.z = Math.PI / 2; bAR.rotation.z = -Math.PI / 2;           // arms hang down from the T-pose
+    const band = std(TEAM[team], { roughness: 0.7 });
+    [armL, armR].forEach(a => { const b = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.1, 14), band); b.position.y = -0.55; a.add(b); });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.5, 32), new THREE.MeshBasicMaterial({ color: TEAM[team], transparent: true, opacity: 0.85, depthWrite: false }));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.03; g.add(ring);
+    return { armL, armR, legL, legR, dm: { waist: hipY, leg: hipY, hand: -0.88, tag: top + 0.38, padS: 1.3, cap: [0.5, 1.05] } };
+  };
   const avatar = (team, name, id) => {
     const h = hash(id || name), g = new THREE.Group(), upper = new THREE.Group(); g.add(upper);
+    const MON = PK.CHAR && PK.CHAR.length ? PK.CHAR : null; let legL, legR, armL, armR, dm = { waist: 0.84, leg: 0.835, hand: -0.6, tag: 2.08, padS: 1, cap: [0.78, 1.58] };
     const skin = std(SKIN[h % 5], { roughness: 0.65 }), hair = std(HAIR[(h >> 3) % 5], { roughness: 0.8 });
     const shirt = std(TEAM[team], { roughness: 0.78 }), shorts = std(0x1c2436, { roughness: 0.85 }), shoe = std(0xf4f5f7, { roughness: 0.5 }), dark = std(0x141414, { roughness: 0.3 });
     const M = (geo, mat, x, y, z, parent) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = false; parent.add(m); return m; };   // players cast ray-traced shadows
+    if (MON) ({ armL, armR, legL, legR, dm } = monster(g, upper, team)); else {
     const tp = [[0, 0], [0.165, 0], [0.19, 0.12], [0.205, 0.32], [0.2, 0.44], [0.15, 0.53], [0.06, 0.57], [0, 0.57]].map(([x, y]) => new THREE.Vector2(x, y));
     M(new THREE.LatheGeometry(tp, 22), shirt, 0, 0.84, 0, upper).scale.z = 0.72;
     M(new THREE.CylinderGeometry(0.188, 0.2, 0.22, 20), shorts, 0, 0.8, 0, upper).scale.z = 0.78;
@@ -748,19 +781,20 @@ PK.buildWorld = canvas => {
       if (sleeve) M(new THREE.CylinderGeometry(0.07, 0.062, 0.15, 14), shirt, 0, -0.045, 0, p);
       return p;
     };
-    const legL = limb(-0.092, 0.84, 0.062, 0.6, g), legR = limb(0.092, 0.84, 0.062, 0.6, g);
+    legL = limb(-0.092, 0.84, 0.062, 0.6, g); legR = limb(0.092, 0.84, 0.062, 0.6, g);
     [legL, legR].forEach(l => {
       M(new THREE.CylinderGeometry(0.06, 0.058, 0.09, 12), shoe, 0, -0.7, 0, l);
       M(new THREE.SphereGeometry(0.075, 16, 10), shoe, 0, -0.79, -0.04, l).scale.set(0.85, 0.55, 1.55);
       M(new THREE.BoxGeometry(0.12, 0.02, 0.22), std(TEAM[team], { roughness: 0.6 }), 0, -0.825, -0.04, l);
     });
-    const armL = limb(-0.235, 1.35, 0.045, 0.44, upper, true), armR = limb(0.235, 1.35, 0.045, 0.44, upper, true);
+    armL = limb(-0.235, 1.35, 0.045, 0.44, upper, true); armR = limb(0.235, 1.35, 0.045, 0.44, upper, true);
     M(new THREE.SphereGeometry(0.048, 12, 10), skin, 0, -0.53, 0, armL); M(new THREE.SphereGeometry(0.048, 12, 10), skin, 0, -0.53, 0, armR);
+    }
     upper.rotation.order = 'YXZ';
-    const pad = paddle(); pad.position.set(0, -0.6, 0); pad.rotation.x = -1.4; armR.add(pad);
+    const pad = paddle(); pad.position.set(0, dm.hand, 0); pad.rotation.x = -1.4; pad.scale.setScalar(dm.padS); armR.add(pad);
     const blob = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0x000000, map: soft, transparent: true, opacity: 0.32, depthWrite: false }));
     blob.rotation.x = -Math.PI / 2; blob.position.y = 0.025; g.add(blob);
-    const tag = label(name, team); tag.position.y = 2.08; g.add(tag);
+    const tag = label(name, team); tag.position.y = dm.tag; g.add(tag);
     // LOD: half-resolution meshes beyond ~6.5 m, and the tiny details (eyes, shoe soles) dropped beyond ~12 m
     const lodM = [], det = [], inPad = new Set(); pad.traverse(o => inPad.add(o));
     const mkLo = geo => { const q = geo.parameters || {};
@@ -773,7 +807,7 @@ PK.buildWorld = canvas => {
       const lo = mkLo(o.geometry); if (lo) lodM.push({ m: o, hi: o.geometry, lo }); });
     g.traverse(patchObj);
     scene.add(g);
-    const rec = { g, lodM, det, lodL: 0, upper, armL, armR, legL, legR, pad, sw: null, swT: -9, k: 'd', vx: 0, vz: 0, ph: 0, lp: null, cheer: -9, seed: (h % 100) / 10 };
+    const rec = { g, lodM, det, lodL: 0, dm, upper, armL, armR, legL, legR, pad, sw: null, swT: -9, k: 'd', vx: 0, vz: 0, ph: 0, lp: null, cheer: -9, seed: (h % 100) / 10 };
     avs.push(rec); return rec;
   };
   const animAvatar = (a, now, dt) => {
@@ -804,13 +838,13 @@ PK.buildWorld = canvas => {
     a.legR.rotation.set(-sw * nf, 0, stance - sw * nr);
     // the hips ride at the height that keeps the lower foot on the court: they dip as the stride opens, and when the stance is wide
     const cl = Math.cos(a.legL.rotation.x) * Math.cos(a.legL.rotation.z), cr = Math.cos(a.legR.rotation.x) * Math.cos(a.legR.rotation.z);
-    const hip = 0.005 + 0.835 * Math.max(cl, cr);
+    const hip = 0.005 + a.dm.leg * Math.max(cl, cr);
     a.legL.position.y = a.legR.position.y = hip;
     // torso: lean into a run, crouch forward when set, wind up and uncoil through a stroke
     let leanF = clampN(lf * 0.04, -0.12, 0.28) + 0.11 * (1 - mv), leanS = clampN(lr * 0.022, -0.15, 0.15), twist = 0;
     if (over) leanF += -0.3 * coil + 0.38 * hit0; else { leanF += 0.14 * hit; twist = sd * (-0.2 * coil * m + 0.42 * hit); }
     a.upper.rotation.set(-leanF, twist, -leanS);
-    tmpV.set(0, 0.84, 0).applyEuler(a.upper.rotation);      // keep the waist over the hips while leaning
+    tmpV.set(0, a.dm.waist, 0).applyEuler(a.upper.rotation);      // keep the waist over the hips while leaning
     a.upper.position.set(-tmpV.x, hip - tmpV.y + Math.sin(now * 2.2 + a.seed) * 0.005, -tmpV.z);
     // arms
     let lx = 0.32 - sw * nf * 0.9 - 0.3 * hit, lz = -0.18 - 0.12 * (1 - mv) - (on ? 0.35 * hit : 0);
@@ -885,13 +919,15 @@ PK.buildWorld = canvas => {
     pkU.pkDepth.value = rt.depthTexture; pkU.pkSM.value.multiplyMatrices(sunCam.projectionMatrix, sunCam.matrixWorldInverse); pkU.pkTexel.value.set(1 / size, 1 / size);
     bakedSize = size; forceCull = true;
   };
+  const MON_R = a => a.dm.padS > 1 ? 1.9 : 1;
   const updatePlayers = () => {                       // each player = a leg capsule + a torso/head capsule, ray-traced in the shader
     let n = 0;
     for (let i = avs.length - 1; i >= 0; i--) if (!avs[i].g.parent) avs.splice(i, 1);
     for (const a of avs) {
       if (n >= 4 || !a.g.visible) continue; const p = a.g.position;
-      pkU.pkA.value[2 * n].set(p.x, p.y + 0.08, p.z, 0.15); pkU.pkB.value[2 * n].set(p.x, p.y + 0.78, p.z, 0);
-      pkU.pkA.value[2 * n + 1].set(p.x, p.y + 0.86, p.z, 0.23); pkU.pkB.value[2 * n + 1].set(p.x, p.y + 1.58, p.z, 0); n++;
+      const c = a.dm.cap, s = c[1] / 1.58;
+      pkU.pkA.value[2 * n].set(p.x, p.y + 0.08, p.z, 0.15 * s); pkU.pkB.value[2 * n].set(p.x, p.y + c[0], p.z, 0);
+      pkU.pkA.value[2 * n + 1].set(p.x, p.y + c[0] + 0.08, p.z, 0.23 * s * (MON_R(a))); pkU.pkB.value[2 * n + 1].set(p.x, p.y + c[1], p.z, 0); n++;
     }
     pkU.pkN.value = 2 * n;
   };
